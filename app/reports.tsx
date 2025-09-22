@@ -664,51 +664,95 @@ ${reportData.recentTransactions
     </View>
   )
 
-  const renderTransactionsTab = () => (
-    <View style={styles.tabContent}>
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>
-        Recent Transactions {selectedPeriod !== "all" ? `(${selectedPeriod.toUpperCase()})` : "(Latest)"}
-      </Text>
-      {reportData?.recentTransactions && reportData.recentTransactions.length > 0 ? (
-        reportData.recentTransactions.map((transaction, index) => (
-          <View key={index} style={[styles.transactionItem, { backgroundColor: theme.surface }]}>
-            <View style={styles.transactionIcon}>
-              <Ionicons
-                name={transaction.type === "in" ? "add-circle" : transaction.type === "sold" ? "cash" : "remove-circle"}
-                size={24}
-                color={transaction.type === "in" ? theme.success : transaction.type === "sold" ? theme.primary : theme.accent}
-              />
-            </View>
-            <View style={styles.transactionInfo}>
+const renderTransactionsTab = () => (
+  <View style={styles.tabContent}>
+    <Text style={[styles.sectionTitle, { color: theme.text }]}>
+      Recent Transactions {selectedPeriod !== "all" ? `(${selectedPeriod.toUpperCase()})` : "(Latest)"}
+    </Text>
+    {reportData?.recentTransactions && reportData.recentTransactions.length > 0 ? (
+      reportData.recentTransactions.map((transaction, index) => (
+        <View key={index} style={[styles.transactionItem, { backgroundColor: theme.surface }]}>
+          <View style={styles.transactionIcon}>
+            <Ionicons
+              name={transaction.type === "in" ? "add-circle" : transaction.type === "sold" ? "cash" : "remove-circle"}
+              size={24}
+              color={transaction.type === "in" ? theme.success : transaction.type === "sold" ? theme.primary : theme.accent}
+            />
+          </View>
+          <View style={styles.transactionInfo}>
+            <View style={styles.transactionHeader}>
               <Text style={[styles.transactionType, { color: theme.text }]}>
-                {transaction.type === "in" ? "Pull In" : transaction.type === "sold" ? "Sale" : "Pull Out"}
+                {transaction.type === "in" ? "Stock Added" : transaction.type === "sold" ? "Sale" : "Stock Removed"}
               </Text>
-              <Text style={[styles.transactionQuantity, { color: theme.textSecondary }]}>{transaction.quantity} units</Text>
-              <Text style={[styles.transactionDate, { color: theme.textTertiary }]}>{formatDate(new Date(transaction.created_at!))}</Text>
+              <Text style={[styles.transactionDate, { color: theme.textTertiary }]}>
+                {formatDate(new Date(transaction.created_at!))}
+              </Text>
             </View>
+            
+            {/* Item Information */}
+            <Text style={[styles.transactionItemName, { color: theme.primary }]}>
+              {(transaction as any).item_name || "Unknown Item"}
+            </Text>
+            
+            <View style={styles.transactionDetails}>
+              <Text style={[styles.transactionQuantity, { color: theme.textSecondary }]}>
+                Quantity: {transaction.quantity} units
+              </Text>
+              
+              {transaction.unit_price && (
+                <Text style={[styles.transactionUnitPrice, { color: theme.textSecondary }]}>
+                  @ {formatCurrency(transaction.unit_price)} each
+                </Text>
+              )}
+            </View>
+
+            {/* Transaction-specific details */}
             {transaction.type === "sold" && transaction.total_amount && (
-              <View style={styles.transactionProfit}>
-                <Text style={[styles.transactionAmount, { color: theme.success }]}>{formatCurrency(transaction.total_amount)}</Text>
-                <Text style={[styles.transactionProfitText, { color: theme.textSecondary }]}>Sale</Text>
+              <View style={styles.saleDetails}>
+                <Text style={[styles.saleAmount, { color: theme.success }]}>
+                  Total: {formatCurrency(transaction.total_amount)}
+                </Text>
+                {transaction.unit_price && (
+                  <Text style={[styles.saleProfit, { color: theme.accent }]}>
+                    Revenue from sale
+                  </Text>
+                )}
               </View>
             )}
-            {transaction.notes && <Text style={[styles.transactionNotes, { color: theme.textSecondary }]}>{transaction.notes}</Text>}
-          </View>
-        ))
-      ) : (
-        <View style={styles.emptyState}>
-          <Ionicons name="receipt-outline" size={48} color={theme.textTertiary} />
-          <Text style={[styles.emptyStateText, { color: theme.textSecondary }]}>No transactions in this period</Text>
-          <Text style={[styles.emptyStateSubtext, { color: theme.textTertiary }]}>
-            {selectedPeriod === "all" 
-              ? "Start adding inventory and making sales to see transactions"
-              : `No transactions found in the last ${selectedPeriod}`}
-          </Text>
-        </View>
-      )}
-    </View>
-  )
 
+            {transaction.type === "in" && (
+              <Text style={[styles.stockAction, { color: theme.success }]}>
+                Stock replenished
+              </Text>
+            )}
+
+            {transaction.type === "out" && (
+              <Text style={[styles.stockAction, { color: theme.accent }]}>
+                Stock reduced
+              </Text>
+            )}
+
+            {transaction.notes && transaction.notes !== "Sale transaction" && (
+              <Text style={[styles.transactionNotes, { color: theme.textTertiary }]}>
+                Note: {transaction.notes}
+              </Text>
+            )}
+          </View>
+        </View>
+      ))
+    ) : (
+      <View style={styles.emptyState}>
+        <Ionicons name="receipt-outline" size={48} color={theme.textTertiary} />
+        <Text style={[styles.emptyStateText, { color: theme.textSecondary }]}>No transactions in this period</Text>
+        <Text style={[styles.emptyStateSubtext, { color: theme.textTertiary }]}>
+          {selectedPeriod === "all" 
+            ? "Start adding inventory and making sales to see transactions"
+            : `No transactions found in the last ${selectedPeriod}`}
+        </Text>
+      </View>
+    )}
+  </View>
+)
   const renderInsightsTab = () => (
     <View style={styles.tabContent}>
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Key Insights</Text>
@@ -910,6 +954,57 @@ ${reportData.recentTransactions
 }
 
 const styles = StyleSheet.create({
+   transactionHeader: {
+    flexDirection: "row" as const,
+    justifyContent: "space-between" as const,
+    alignItems: "center" as const,
+    marginBottom: 8,
+  },
+  transactionItemName: {
+    fontSize: 16,
+    fontWeight: "600" as const,
+    marginBottom: 6,
+  },
+  transactionDetails: {
+    flexDirection: "row" as const,
+    justifyContent: "space-between" as const,
+    alignItems: "center" as const,
+    marginBottom: 8,
+  },
+  transactionUnitPrice: {
+    fontSize: 13,
+    fontStyle: "italic" as const,
+  },
+  saleDetails: {
+    flexDirection: "row" as const,
+    justifyContent: "space-between" as const,
+    alignItems: "center" as const,
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(128, 128, 128, 0.2)",
+  },
+  saleAmount: {
+    fontSize: 16,
+    fontWeight: "700" as const,
+  },
+  saleProfit: {
+    fontSize: 12,
+    fontStyle: "italic" as const,
+  },
+  stockAction: {
+    fontSize: 13,
+    fontStyle: "italic" as const,
+    marginTop: 4,
+  },
+  transactionNotes: {
+    fontSize: 12,
+    fontStyle: "italic" as const,
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(128, 128, 128, 0.1)",
+  },
   loadingContainer: {
     flex: 1,
     justifyContent: "center",
@@ -1218,10 +1313,6 @@ const styles = StyleSheet.create({
   },
   transactionProfitText: {
     fontSize: 12,
-  },
-  transactionNotes: {
-    fontSize: 12,
-    fontStyle: "italic",
   },
   insightCard: {
     flexDirection: "row",

@@ -50,7 +50,7 @@ class DatabaseService {
   private static isInitialized = false;
   private static initializationPromise: Promise<void> | null = null;
   private static readonly MAX_RETRIES = 3;
-  private static readonly RETRY_DELAY = 100;
+  private static readonly RETRY_DELAY = 200; // Increased delay
 
   // Wait for database to be ready with retry logic
   private static async waitForDatabase(): Promise<void> {
@@ -58,8 +58,10 @@ class DatabaseService {
     while (retries < this.MAX_RETRIES) {
       try {
         // Test database connection with a simple query
-        await db.getFirstAsync('SELECT 1 as test');
-        return;
+        const result = await db.getFirstAsync('SELECT 1 as test');
+        if (result) {
+          return;
+        }
       } catch (error) {
         retries++;
         if (retries >= this.MAX_RETRIES) {
@@ -85,12 +87,20 @@ class DatabaseService {
         return await operation();
       } catch (error: any) {
         retries++;
-        const isNullPointerError = error?.message?.includes('NullPointerException') || 
-                                  error?.message?.includes('has been rejected');
+        const isRetriableError = error?.message?.includes('NullPointerException') || 
+                                error?.message?.includes('has been rejected') ||
+                                error?.message?.includes('prepareAsync');
         
-        if (isNullPointerError && retries < this.MAX_RETRIES) {
+        if (isRetriableError && retries < this.MAX_RETRIES) {
           console.warn(`${operationName} failed (attempt ${retries}), retrying...`);
           await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY * retries));
+          
+          // Re-initialize database connection on retry
+          if (retries > 1) {
+            this.isInitialized = false;
+            this.initializationPromise = null;
+            await this.ensureInitialized();
+          }
           continue;
         }
         
@@ -295,53 +305,91 @@ class DatabaseService {
     return db;
   }
 
-  // USER OPERATIONS
-  static async createUser(user: Omit<User, 'id' | 'created_at'>): Promise<User> {
-    return this.executeWithRetry(async () => {
-      const result = await db.runAsync(
-        'INSERT INTO users (username, email, password) VALUES (?, ?, ?)',
-        [user.username.toLowerCase(), user.email, user.password]
-      );
+static async createUser(user: Omit<User, 'id' | 'created_at'>): Promise<User> {
+  return this.executeWithRetry(async () => {
+    const result = await db.runAsync(
+      'INSERT INTO users (username, email, password) VALUES (?, ?, ?)',
+      [user.username, user.email, user.password]
+    );
 
-      return {
-        id: result.lastInsertRowId,
-        ...user,
-        created_at: new Date().toISOString()
-      };
-    }, 'createUser');
-  }
+    return {
+      id: result.lastInsertRowId,
+      ...user,
+      created_at: new Date().toISOString()
+    };
+  }, 'createUser');
+}
 
-  static async getUserByUsernameAndPassword(username: string, password: string): Promise<User | null> {
-    return this.executeWithRetry(async () => {
-      const result = await db.getFirstAsync<User>(
-        'SELECT * FROM users WHERE LOWER(username) = ? AND password = ?',
-        [username.toLowerCase(), password]
-      );
-      
-      return result || null;
-    }, 'getUserByUsernameAndPassword');
-  }
+static async getUserByUsernameAndPassword(username: string, password: string): Promise<User | null> {
+  return this.executeWithRetry(async () => {
+    const result = await db.getFirstAsync<User>(
+      'SELECT * FROM users WHERE LOWER(username) = LOWER(?) AND password = ?',
+      [username, password]
+    );
+    
+    return result || null;
+  }, 'getUserByUsernameAndPassword');
+}
 
-  static async getAllUsers(): Promise<User[]> {
-    return this.executeWithRetry(async () => {
-      const result = await db.getAllAsync<User>(
-        'SELECT * FROM users ORDER BY created_at DESC'
-      );
-      
-      return result;
-    }, 'getAllUsers');
-  }
+static async getAllUsers(): Promise<User[]> {
+  return this.executeWithRetry(async () => {
+    const result = await db.getAllAsync<User>(
+      'SELECT * FROM users ORDER BY created_at DESC'
+    );
+    
+    return result;
+  }, 'getAllUsers');
+}
 
-  static async getUserById(id: number): Promise<User | null> {
-    return this.executeWithRetry(async () => {
-      const result = await db.getFirstAsync<User>(
-        'SELECT * FROM users WHERE id = ?',
-        [id]
-      );
-      
-      return result || null;
-    }, 'getUserById');
-  }
+static async getUserById(id: number): Promise<User | null> {
+  return this.executeWithRetry(async () => {
+    const result = await db.getFirstAsync<User>(
+      'SELECT * FROM users WHERE id = ?',
+      [id]
+    );
+    
+    return result || null;
+  }, 'getUserById');
+}
+
+// Fixed and enhanced updateUserPassword method
+static async updateUserPassword(userId: number, newPassword: string): Promise<void> {
+  return this.executeWithRetry(async () => {
+    // First verify the user exists
+    const user = await db.getFirstAsync<User>(
+      'SELECT * FROM users WHERE id = ?',
+      [userId]
+    );
+    
+    if (!user) {
+      throw new Error('User not found');
+    }
+    
+    // Update the password
+    const result = await db.runAsync(
+      'UPDATE users SET password = ? WHERE id = ?',
+      [newPassword, userId]
+    );
+    
+    if (result.changes === 0) {
+      throw new Error('Password update failed - no rows affected');
+    }
+    
+    console.log(`Password updated successfully for user ID: ${userId}`);
+  }, 'updateUserPassword');
+}
+
+// New method to verify password change
+static async verifyUserPassword(userId: number, password: string): Promise<boolean> {
+  return this.executeWithRetry(async () => {
+    const result = await db.getFirstAsync<User>(
+      'SELECT * FROM users WHERE id = ? AND password = ?',
+      [userId, password]
+    );
+    
+    return !!result;
+  }, 'verifyUserPassword');
+}
 
   // INVENTORY OPERATIONS (Unified approach)
   static async addInventoryItem(item: Omit<InventoryItem, "id" | "created_at" | "updated_at" | "total_sold">): Promise<InventoryItem> {

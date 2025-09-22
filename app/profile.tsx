@@ -130,40 +130,68 @@ export default function ProfileScreen() {
     }
   }
 
-  const changePassword = async () => {
-    try {
-      if (!profile) return
+const changePassword = async () => {
+  try {
+    if (!profile) return
 
-      if (passwordForm.currentPassword !== profile.password) {
-        Alert.alert("Error", "Current password is incorrect")
-        return
-      }
-
-      if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-        Alert.alert("Error", "New passwords do not match")
-        return
-      }
-
-      if (passwordForm.newPassword.length < 6) {
-        Alert.alert("Error", "Password must be at least 6 characters long")
-        return
-      }
-
-      const updatedProfile = {
-        ...profile,
-        password: passwordForm.newPassword,
-      }
-
-      await AsyncStorage.setItem("user_profile", JSON.stringify(updatedProfile))
-      setProfile(updatedProfile)
-      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" })
-      setShowChangePasswordModal(false)
-      Alert.alert("Success", "Password changed successfully!")
-    } catch (error) {
-      console.error("Error changing password:", error)
-      Alert.alert("Error", "Failed to change password")
+    if (passwordForm.currentPassword !== profile.password) {
+      Alert.alert("Error", "Current password is incorrect")
+      return
     }
+
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      Alert.alert("Error", "New passwords do not match")
+      return
+    }
+
+    if (passwordForm.newPassword.length < 6) {
+      Alert.alert("Error", "Password must be at least 6 characters long")
+      return
+    }
+
+    const updatedProfile = {
+      ...profile,
+      password: passwordForm.newPassword,
+    }
+
+    // Update password in database using the proper method
+    try {
+      await DatabaseService.initializeDatabase()
+      await DatabaseService.updateUserPassword(profile.id || 1, passwordForm.newPassword)
+      
+      // Verify the password was updated
+      const isPasswordUpdated = await DatabaseService.verifyUserPassword(profile.id || 1, passwordForm.newPassword)
+      if (!isPasswordUpdated) {
+        throw new Error('Password verification failed after update')
+      }
+      
+      console.log('Password updated and verified in database successfully')
+    } catch (dbError) {
+      console.error('Error updating password in database:', dbError)
+      Alert.alert("Database Error", "Failed to update password in database. Please try again.")
+      return
+    }
+
+    // Update password in AsyncStorage only after successful database update
+    await AsyncStorage.setItem("user_profile", JSON.stringify(updatedProfile))
+    
+    // Update the current profile state
+    setProfile(updatedProfile)
+    
+    // Clear the form
+    setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" })
+    setShowChangePasswordModal(false)
+    
+    Alert.alert(
+      "Success", 
+      "Password changed successfully! Your new password is now active for login.", 
+      [{ text: "OK" }]
+    )
+  } catch (error) {
+    console.error("Error changing password:", error)
+    Alert.alert("Error", "Failed to change password. Please try again.")
   }
+}
 
   const handleDeleteAccount = () => {
     Alert.alert(

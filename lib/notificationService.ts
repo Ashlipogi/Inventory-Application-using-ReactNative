@@ -1,6 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+import * as BackgroundFetch from 'expo-background-fetch';
+import DatabaseService from '@/lib/database';
 
 export interface NotificationData {
   id: string;
@@ -16,7 +19,11 @@ export interface NotificationSettings {
   lowStockAlerts: boolean;
   dailyReports: boolean;
   salesNotifications: boolean;
+  checkInterval: number; // minutes
+  dailyReportTime: string; // HH:MM format
 }
+
+const BACKGROUND_NOTIFICATION_TASK = 'background-notification-check';
 
 // Configure how notifications are handled when the app is in the foreground
 Notifications.setNotificationHandler({
@@ -29,12 +36,26 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// Define background task for notifications
+TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async () => {
+  try {
+    console.log('🔄 Running background notification check...');
+    const notificationService = NotificationService.getInstance();
+    await notificationService.performBackgroundCheck();
+    return BackgroundFetch.BackgroundFetchResult.NewData;
+  } catch (error) {
+    console.error('Background notification check failed:', error);
+    return BackgroundFetch.BackgroundFetchResult.Failed;
+  }
+});
+
 class NotificationService {
   private static instance: NotificationService;
   private notifications: NotificationData[] = [];
   private listeners: ((notifications: NotificationData[]) => void)[] = [];
   private isInitialized = false;
   private hasNotificationPermissions = false;
+  private backgroundCheckInterval: ReturnType<typeof setInterval> | null = null;
 
   private constructor() {}
 
@@ -51,6 +72,9 @@ class NotificationService {
     try {
       console.log('🔔 Initializing notification service...');
       
+      // Initialize database first
+      await DatabaseService.initializeDatabase();
+      
       // Request permissions for local notifications
       await this.requestPermissions();
       
@@ -60,10 +84,19 @@ class NotificationService {
       // Set up notification listeners
       this.setupNotificationListeners();
       
+      // Set up background tasks
+      await this.setupBackgroundTasks();
+      
+      // Start periodic checks
+      await this.startPeriodicChecks();
+      
       // Set as initialized
       this.isInitialized = true;
       
       console.log('✅ Notification service initialized successfully');
+      
+      // Perform initial check
+      setTimeout(() => this.performBackgroundCheck(), 2000);
     } catch (error) {
       console.warn('⚠️ Notification initialization failed:', error);
     }
@@ -74,10 +107,22 @@ class NotificationService {
     try {
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync('default', {
-          name: 'default',
+          name: 'StockBox Notifications',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
           lightColor: '#FF231F7C',
+        });
+
+        await Notifications.setNotificationChannelAsync('low_stock', {
+          name: 'Low Stock Alerts',
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#FF6B35',
+        });
+
+        await Notifications.setNotificationChannelAsync('daily_report', {
+          name: 'Daily Reports',
+          importance: Notifications.AndroidImportance.DEFAULT,
         });
       }
 
@@ -105,6 +150,62 @@ class NotificationService {
     }
   }
 
+  // Set up background tasks for notifications
+  private async setupBackgroundTasks() {
+    try {
+      // Register background fetch task
+      if (Platform.OS !== 'web') {
+        await BackgroundFetch.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK, {
+          minimumInterval: 15 * 60, // 15 minutes
+          stopOnTerminate: false,
+          startOnBoot: true,
+        });
+        console.log('✅ Background task registered');
+      }
+    } catch (error) {
+      console.warn('Failed to setup background tasks:', error);
+    }
+  }
+
+  // Start periodic notification checks
+  private async startPeriodicChecks() {
+    const settings = await this.getNotificationSettings();
+    const intervalMs = settings.checkInterval * 60 * 1000; // Convert minutes to ms
+    
+    if (this.backgroundCheckInterval) {
+      clearInterval(this.backgroundCheckInterval);
+    }
+    
+    this.backgroundCheckInterval = setInterval(() => {
+      this.performBackgroundCheck();
+    }, intervalMs);
+    
+    console.log(`⏰ Started periodic checks every ${settings.checkInterval} minutes`);
+  }
+
+  // Perform background notification checks
+  async performBackgroundCheck(): Promise<void> {
+    try {
+      console.log('🔄 Performing notification background check...');
+      
+      const settings = await this.getNotificationSettings();
+      
+      // Check low stock alerts
+      if (settings.lowStockAlerts) {
+        await this.checkLowStockAlerts();
+      }
+      
+      // Check if it's time for daily report
+      if (settings.dailyReports) {
+        await this.checkDailyReport();
+      }
+      
+      console.log('✅ Background check completed');
+    } catch (error) {
+      console.error('Background check failed:', error);
+    }
+  }
+
   // Set up notification event listeners
   private setupNotificationListeners() {
     // Handle notification received while app is in foreground
@@ -126,15 +227,13 @@ class NotificationService {
 
   // Handle notification tap actions
   private handleNotificationTap(data: any) {
-    // This could be used to navigate to specific screens
-    // For now, just log the action
     console.log('📱 Handling notification tap:', data.type);
+    // Could implement navigation logic here
   }
 
   // Add notification listener
   addListener(callback: (notifications: NotificationData[]) => void) {
     this.listeners.push(callback);
-    // Immediately call with current notifications
     callback(this.notifications);
   }
 
@@ -218,7 +317,7 @@ class NotificationService {
   }
 
   // Send local mobile notification
-  private async sendLocalNotification(title: string, body: string, data?: any) {
+  private async sendLocalNotification(title: string, body: string, data?: any, channelId?: string) {
     if (!this.hasNotificationPermissions) {
       console.warn('No notification permissions, skipping local notification');
       return;
@@ -234,6 +333,7 @@ class NotificationService {
           sound: 'default',
           priority: Notifications.AndroidNotificationPriority.HIGH,
           vibrate: [0, 250, 250, 250],
+          categoryIdentifier: channelId || 'default',
         },
         trigger: null, // Show immediately
       });
@@ -244,19 +344,13 @@ class NotificationService {
     }
   }
 
-  // Check for low stock alerts using passed inventory service
-  async checkLowStockAlerts(inventoryService?: any): Promise<void> {
-    if (!inventoryService) {
-      console.warn('No inventory service provided for low stock check');
-      return;
-    }
-
+  // Check for low stock alerts - now independent
+  async checkLowStockAlerts(): Promise<void> {
     const settings = await this.getNotificationSettings();
     if (!settings.lowStockAlerts) return;
 
     try {
-      await inventoryService.initializeDatabase();
-      const lowStockItems = await inventoryService.getLowStockItems();
+      const lowStockItems = await DatabaseService.getLowStockItems();
 
       if (lowStockItems.length > 0) {
         // Check if we've already sent a low stock alert recently
@@ -266,8 +360,8 @@ class NotificationService {
           ? (now.getTime() - new Date(lastAlert).getTime()) / (1000 * 60 * 60)
           : 24;
 
-        // Only send alert if it's been more than 1 hour since last alert (reduced for testing)
-        if (hoursSinceLastAlert >= 1) {
+        // Only send alert if it's been more than 2 hours since last alert
+        if (hoursSinceLastAlert >= 2) {
           const title = 'Low Stock Alert! ⚠️';
           const body = lowStockItems.length === 1 
             ? `${lowStockItems[0].name} is running low (${lowStockItems[0].quantity} left)`
@@ -285,7 +379,7 @@ class NotificationService {
           await this.sendLocalNotification(title, body, { 
             type: 'low_stock', 
             items: lowStockItems 
-          });
+          }, 'low_stock');
 
           await AsyncStorage.setItem('last_low_stock_alert', now.toISOString());
           
@@ -297,27 +391,49 @@ class NotificationService {
     }
   }
 
-  // Generate and send daily report
-  async sendDailyReport(inventoryService?: any): Promise<void> {
-    if (!inventoryService) {
-      console.warn('No inventory service provided for daily report');
-      return;
-    }
-
+  // Check if it's time for daily report
+  async checkDailyReport(): Promise<void> {
     const settings = await this.getNotificationSettings();
     if (!settings.dailyReports) return;
 
     try {
-      await inventoryService.initializeDatabase();
+      const now = new Date();
+      const currentTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
       
+      // Check if we've already sent today's report
+      const lastReportDate = await AsyncStorage.getItem('last_daily_report_date');
+      const today = now.toDateString();
+      
+      // Check if it's the right time and we haven't sent today's report
+      const isReportTime = Math.abs(this.timeToMinutes(currentTime) - this.timeToMinutes(settings.dailyReportTime)) <= 5;
+      const shouldSendReport = isReportTime && lastReportDate !== today;
+      
+      if (shouldSendReport) {
+        await this.sendDailyReport();
+        await AsyncStorage.setItem('last_daily_report_date', today);
+      }
+    } catch (error) {
+      console.error('Error checking daily report time:', error);
+    }
+  }
+
+  // Helper function to convert time string to minutes
+  private timeToMinutes(timeString: string): number {
+    const [hours, minutes] = timeString.split(':').map(Number);
+    return hours * 60 + minutes;
+  }
+
+  // Generate and send daily report - now independent
+  async sendDailyReport(): Promise<void> {
+    try {
       // Get today's data
       const today = new Date();
       const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
       const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59);
 
-      const salesData = await inventoryService.getSalesDataByDateRange(startOfDay, endOfDay);
-      const allItems = await inventoryService.getAllItems();
-      const lowStockItems = await inventoryService.getLowStockItems();
+      const salesData = await DatabaseService.getSalesDataByDateRange(startOfDay, endOfDay);
+      const allItems = await DatabaseService.getAllInventoryItems();
+      const lowStockItems = await DatabaseService.getLowStockItems();
 
       const title = '📊 Daily Inventory Report';
       const body = `Revenue: ₱${salesData.totalRevenue.toFixed(0)} | Units Sold: ${salesData.totalSold} | Low Stock: ${lowStockItems.length}`;
@@ -338,7 +454,7 @@ class NotificationService {
       await this.sendLocalNotification(title, body, { 
         type: 'daily_report', 
         salesData 
-      });
+      }, 'daily_report');
 
       console.log('📊 Daily report generated and sent');
 
@@ -374,16 +490,18 @@ class NotificationService {
     console.log(`💰 Sales notification sent: ${quantity}x ${itemName}`);
   }
 
-  // Get notification settings
+  // Get notification settings with improved defaults
   private async getNotificationSettings(): Promise<NotificationSettings> {
     try {
       const settingsJson = await AsyncStorage.getItem('app_settings');
       if (settingsJson) {
         const settings = JSON.parse(settingsJson);
-        return settings.notifications || {
-          lowStockAlerts: true,
-          dailyReports: false,
-          salesNotifications: true,
+        return {
+          lowStockAlerts: settings.notifications?.lowStockAlerts ?? true,
+          dailyReports: settings.notifications?.dailyReports ?? true,
+          salesNotifications: settings.notifications?.salesNotifications ?? true,
+          checkInterval: settings.notifications?.checkInterval ?? 30, // 30 minutes
+          dailyReportTime: settings.notifications?.dailyReportTime ?? '18:00', // 6 PM
         };
       }
     } catch (error) {
@@ -392,20 +510,46 @@ class NotificationService {
 
     return {
       lowStockAlerts: true,
-      dailyReports: false,
+      dailyReports: true,
       salesNotifications: true,
+      checkInterval: 30, // 30 minutes
+      dailyReportTime: '18:00', // 6 PM
     };
   }
 
+  // Update notification settings
+  async updateNotificationSettings(newSettings: Partial<NotificationSettings>): Promise<void> {
+    try {
+      const currentSettings = await this.getNotificationSettings();
+      const updatedSettings = { ...currentSettings, ...newSettings };
+      
+      const appSettings = await AsyncStorage.getItem('app_settings');
+      const settings = appSettings ? JSON.parse(appSettings) : {};
+      
+      settings.notifications = updatedSettings;
+      
+      await AsyncStorage.setItem('app_settings', JSON.stringify(settings));
+      
+      // Restart periodic checks with new interval if changed
+      if (newSettings.checkInterval) {
+        await this.startPeriodicChecks();
+      }
+      
+      console.log('✅ Notification settings updated');
+    } catch (error) {
+      console.error('Error updating notification settings:', error);
+    }
+  }
+
   // Method to manually trigger low stock check
-  async triggerLowStockCheck(inventoryService?: any): Promise<NotificationData[]> {
-    await this.checkLowStockAlerts(inventoryService);
+  async triggerLowStockCheck(): Promise<NotificationData[]> {
+    await this.checkLowStockAlerts();
     return this.getUnreadNotifications().filter(n => n.type === 'low_stock');
   }
 
   // Method to manually trigger daily report
-  async triggerDailyReport(inventoryService?: any): Promise<NotificationData | null> {
-    await this.sendDailyReport(inventoryService);
+  async triggerDailyReport(): Promise<NotificationData | null> {
+    await this.sendDailyReport();
     const dailyReports = this.getUnreadNotifications().filter(n => n.type === 'daily_report');
     return dailyReports.length > 0 ? dailyReports[0] : null;
   }
@@ -461,6 +605,7 @@ class NotificationService {
       hasNotificationPermissions: this.hasNotificationPermissions,
       notificationCount: this.notifications.length,
       unreadCount: this.getUnreadNotifications().length,
+      backgroundTaskRunning: !!this.backgroundCheckInterval,
     };
   }
 
@@ -480,6 +625,16 @@ class NotificationService {
     } catch (error) {
       console.warn('Failed to set badge count:', error);
     }
+  }
+
+  // Cleanup method
+  destroy() {
+    if (this.backgroundCheckInterval) {
+      clearInterval(this.backgroundCheckInterval);
+      this.backgroundCheckInterval = null;
+    }
+    this.listeners = [];
+    this.isInitialized = false;
   }
 }
 
