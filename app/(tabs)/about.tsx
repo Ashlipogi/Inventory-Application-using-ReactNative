@@ -1,5 +1,5 @@
-import { View, Text, StyleSheet, ScrollView } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
+import { ScrollView, StyleSheet, Text, View } from "react-native"
 
 export default function AboutScreen() {
   return (
@@ -16,107 +16,110 @@ export default function AboutScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionMission}>Our Mission</Text>
           <Text style={styles.sectionContent}>
-            To revolutionize inventory management through intelligent automation, real-time analytics, and user-friendly
-            design that empowers businesses to optimize their stock operations efficiently.
+            Help small businesses keep track of their stock easily. StockBox gives you simple tools, clear information,
+            and smart alerts so you always know what you have on hand.
           </Text>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Core Features</Text>
+          <Text style={styles.sectionTitle}>What You Can Do</Text>
           <View style={styles.featureList}>
             <View style={styles.featureItem}>
               <Ionicons name="analytics" size={20} color="#007AFF" />
-              <Text style={styles.featureText}>Real-time inventory tracking with live updates</Text>
+              <Text style={styles.featureText}>See your stock levels update instantly as you work</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="trending-up" size={20} color="#34C759" />
-              <Text style={styles.featureText}>Advanced sales & profit analytics</Text>
+              <Text style={styles.featureText}>View simple charts of sales and how much you’re earning</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="warning" size={20} color="#FF9500" />
-              <Text style={styles.featureText}>Smart low stock alerts & notifications</Text>
+              <Text style={styles.featureText}>Get alerts when items are running low so you can restock</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="bar-chart" size={20} color="#AF52DE" />
-              <Text style={styles.featureText}>Comprehensive reporting dashboard</Text>
+              <Text style={styles.featureText}>Check your reports all in one place</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="swap-horizontal" size={20} color="#FF3B30" />
-              <Text style={styles.featureText}>Easy stock pull-in/pull-out management</Text>
+              <Text style={styles.featureText}>Quickly add or remove items from your inventory</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="cash" size={20} color="#34C759" />
-              <Text style={styles.featureText}>Integrated sales recording system</Text>
+              <Text style={styles.featureText}>Record sales directly in the app as they happen</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="filter" size={20} color="#8E8E93" />
-              <Text style={styles.featureText}>Flexible date range filtering</Text>
+              <Text style={styles.featureText}>Filter information by day, week, or month</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="pie-chart" size={20} color="#FF9500" />
-              <Text style={styles.featureText}>Category-based performance insights</Text>
+              <Text style={styles.featureText}>See how different product groups are doing</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Advanced Analytics</Text>
+          <Text style={styles.sectionTitle}>Insights & Reports</Text>
           <View style={styles.featureList}>
             <View style={styles.featureItem}>
               <Ionicons name="stats-chart" size={20} color="#007AFF" />
-              <Text style={styles.featureText}>Profit margin analysis & trends</Text>
+              <Text style={styles.featureText}>Know how much money you make on each item</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="calendar" size={20} color="#34C759" />
-              <Text style={styles.featureText}>Multi-period comparison (daily, weekly, monthly)</Text>
+              <Text style={styles.featureText}>Compare performance over different time periods</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="archive" size={20} color="#8E8E93" />
-              <Text style={styles.featureText}>Stock movement tracking & history</Text>
+              <Text style={styles.featureText}>Track when items were added or removed</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="receipt" size={20} color="#AF52DE" />
-              <Text style={styles.featureText}>Detailed transaction logging</Text>
+              <Text style={styles.featureText}>View details of every stock change</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>User Experience</Text>
+          <Text style={styles.sectionTitle}>Easy to Use</Text>
           <View style={styles.featureList}>
             <View style={styles.featureItem}>
               <Ionicons name="phone-portrait" size={20} color="#007AFF" />
-              <Text style={styles.featureText}>Mobile-first responsive design</Text>
+              <Text style={styles.featureText}>Works smoothly on your phone</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="eye" size={20} color="#34C759" />
-              <Text style={styles.featureText}>Intuitive visual indicators</Text>
+              <Text style={styles.featureText}>Understand icons and colors at a glance</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="search" size={20} color="#8E8E93" />
-              <Text style={styles.featureText}>Quick product search & filtering</Text>
+              <Text style={styles.featureText}>Find products quickly with search</Text>
             </View>
             <View style={styles.featureItem}>
               <Ionicons name="share" size={20} color="#FF9500" />
-              <Text style={styles.featureText}>Export & share reports functionality</Text>
+              <Text style={styles.featureText}>Save and send reports with a tap</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Technical Specifications</Text>
+          <Text style={styles.sectionTitle}>How It Works</Text>
           <View style={styles.techSpecs}>
             <View style={styles.specItem}>
-              <Text style={styles.specLabel}>Platform:</Text>
-              <Text style={styles.specValue}>React Native with Expo</Text>
+              <Text style={styles.specLabel}>Runs on:</Text>
+              <Text style={styles.specValue}>Your phone or tablet</Text>
             </View>
             <View style={styles.specItem}>
-              <Text style={styles.specLabel}>Database:</Text>
-              <Text style={styles.specValue}>SQLite with real-time sync</Text>
+              <Text style={styles.specLabel}>Data stored:</Text>
+              <Text style={styles.specValue}>
+                Saved directly on your device,
+                {'\n'}no cloud needed
+              </Text>
             </View>
             <View style={styles.specItem}>
-              <Text style={styles.specLabel}>Storage:</Text>
-              <Text style={styles.specValue}>Local device storage</Text>
+              <Text style={styles.specLabel}>Offline:</Text>
+              <Text style={styles.specValue}>Works even without internet</Text>
             </View>
             <View style={styles.specItem}>
               <Text style={styles.specLabel}>Version:</Text>
@@ -248,9 +251,8 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   specItem: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    flexDirection: "column",
+    alignItems: "flex-start",
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: "#E5E5EA",
@@ -259,11 +261,13 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "500",
     color: "#8E8E93",
+    marginBottom: 2,
   },
   specValue: {
     fontSize: 16,
     fontWeight: "600",
     color: "#1C1C1E",
+    flexWrap: "wrap",
   },
   benefitsList: {
     gap: 12,

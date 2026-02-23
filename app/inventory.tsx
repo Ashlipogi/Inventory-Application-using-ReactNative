@@ -1,30 +1,33 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  StatusBar,
-  TextInput,
-  Alert,
-  Modal,
-  FlatList,
-} from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import InventoryService, { type InventoryItem } from "@/lib/inventory"
-import { useTheme } from "@/hooks/useTheme"
+import QuickActionsFooter from "@/components/QuickActionsFooter"
 import { useSettings } from "@/hooks/useSettings"
+import { useTheme } from "@/hooks/useTheme"
+import InventoryService, { type InventoryItem } from "@/lib/inventory"
+import { Ionicons } from "@expo/vector-icons"
+import { useEffect, useState } from "react"
+import {
+    Alert,
+    FlatList,
+    Modal,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 export default function InventoryScreen() {
   const { theme, isDark } = useTheme()
   const { formatCurrency, formatCurrencyInt, shouldShowCostPrices, getDefaultLowStockThreshold, calculateProfit } = useSettings()
+  const insets = useSafeAreaInsets()
   const [items, setItems] = useState<InventoryItem[]>([])
   const [loading, setLoading] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
   const [showStockModal, setShowStockModal] = useState(false)
   const [showSaleModal, setShowSaleModal] = useState(false)
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
@@ -112,6 +115,45 @@ export default function InventoryScreen() {
     } catch (error) {
       console.error("Failed to add product:", error)
       Alert.alert("Error", "Failed to add product")
+    }
+  }
+
+  const openEditModal = (item: InventoryItem) => {
+    setSelectedItem(item)
+    setProductName(item.name)
+    setCostPrice(item.cost_price.toString())
+    setSellingPrice(item.selling_price.toString())
+    setQuantity(item.quantity.toString())
+    setMinStockLevel(item.min_stock_level.toString())
+    setShowEditModal(true)
+  }
+
+  const handleEditProduct = async () => {
+    if (!selectedItem || !productName || !costPrice || !sellingPrice || !quantity || !minStockLevel) {
+      Alert.alert("Missing Information", "Please fill in all fields")
+      return
+    }
+
+    try {
+      const updatedItem = {
+        ...selectedItem,
+        name: productName,
+        cost_price: Number.parseFloat(costPrice),
+        selling_price: Number.parseFloat(sellingPrice),
+        quantity: Number.parseInt(quantity),
+        min_stock_level: Number.parseInt(minStockLevel),
+      }
+
+      // Update using database service
+      await InventoryService.updateItem(selectedItem.id!, updatedItem)
+      await loadInventory()
+      clearAddForm()
+      setShowEditModal(false)
+      setSelectedItem(null)
+      Alert.alert("Success", "Product updated successfully!")
+    } catch (error) {
+      console.error("Failed to update product:", error)
+      Alert.alert("Error", "Failed to update product")
     }
   }
 
@@ -271,9 +313,14 @@ export default function InventoryScreen() {
               </View>
             )}
           </View>
-          <TouchableOpacity style={styles.deleteButton} onPress={() => deleteItem(item)}>
-            <Ionicons name="trash-outline" size={20} color={theme.error} />
-          </TouchableOpacity>
+          <View style={styles.itemActions}>
+            <TouchableOpacity style={styles.editButton} onPress={() => openEditModal(item)}>
+              <Ionicons name="create-outline" size={20} color={theme.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.deleteButton} onPress={() => deleteItem(item)}>
+              <Ionicons name="trash-outline" size={20} color={theme.error} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.itemDetails}>
@@ -442,9 +489,6 @@ export default function InventoryScreen() {
       />
       <View style={dynamicStyles.container}>
         <View style={dynamicStyles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={theme.primary} />
-          </TouchableOpacity>
           <Text style={[styles.title, { color: theme.text }]}>Inventory Management</Text>
           <TouchableOpacity style={styles.addButton} onPress={() => setShowAddModal(true)}>
             <Ionicons name="add" size={24} color={theme.primary} />
@@ -481,7 +525,10 @@ export default function InventoryScreen() {
           data={filteredItems}
           renderItem={renderInventoryItem}
           keyExtractor={(item) => item.id!.toString()}
-          contentContainerStyle={styles.listContainer}
+          contentContainerStyle={[
+            styles.listContainer,
+            { paddingBottom: insets.bottom + 120 },
+          ]}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
@@ -491,6 +538,112 @@ export default function InventoryScreen() {
             </View>
           }
         />
+
+        {/* Edit Product Modal */}
+        <Modal visible={showEditModal} animationType="slide" presentationStyle="pageSheet">
+          <View style={dynamicStyles.modalContainer}>
+            <View style={dynamicStyles.modalHeader}>
+              <TouchableOpacity onPress={() => {
+                setShowEditModal(false)
+                setSelectedItem(null)
+                clearAddForm()
+              }}>
+                <Text style={[styles.cancelText, { color: theme.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>Edit Product</Text>
+              <TouchableOpacity onPress={handleEditProduct}>
+                <Text style={[styles.saveText, { color: theme.primary }]}>Save</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.label, { color: theme.text }]}>Product Name</Text>
+                <TextInput
+                  style={dynamicStyles.input}
+                  placeholder="Enter product name"
+                  placeholderTextColor={theme.textSecondary}
+                  value={productName}
+                  onChangeText={setProductName}
+                />
+              </View>
+
+              <View style={styles.priceInputs}>
+                <View style={styles.halfInput}>
+                  <Text style={[styles.label, { color: theme.text }]}>Cost Price</Text>
+                  <TextInput
+                    style={dynamicStyles.input}
+                    placeholder="0.00"
+                    placeholderTextColor={theme.textSecondary}
+                    value={costPrice}
+                    onChangeText={setCostPrice}
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+                <View style={styles.halfInput}>
+                  <Text style={[styles.label, { color: theme.text }]}>Selling Price</Text>
+                  <TextInput
+                    style={dynamicStyles.input}
+                    placeholder="0.00"
+                    placeholderTextColor={theme.textSecondary}
+                    value={sellingPrice}
+                    onChangeText={setSellingPrice}
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.priceInputs}>
+                <View style={styles.halfInput}>
+                  <Text style={[styles.label, { color: theme.text }]}>Current Quantity</Text>
+                  <TextInput
+                    style={dynamicStyles.input}
+                    placeholder="0"
+                    placeholderTextColor={theme.textSecondary}
+                    value={quantity}
+                    onChangeText={setQuantity}
+                    keyboardType="number-pad"
+                  />
+                </View>
+                <View style={styles.halfInput}>
+                  <Text style={[styles.label, { color: theme.text }]}>Min Stock Level</Text>
+                  <TextInput
+                    style={dynamicStyles.input}
+                    placeholder={getDefaultLowStockThreshold().toString()}
+                    placeholderTextColor={theme.textSecondary}
+                    value={minStockLevel}
+                    onChangeText={setMinStockLevel}
+                    keyboardType="number-pad"
+                  />
+                </View>
+              </View>
+
+              {/* Profit Preview */}
+              {costPrice && sellingPrice && quantity && (
+                <View style={dynamicStyles.salePreviewContainer}>
+                  <View style={styles.salePreviewRow}>
+                    <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>Stock Value:</Text>
+                    <Text style={[styles.salePreviewValue, { color: theme.primary }]}>
+                      {formatCurrency((Number.parseFloat(costPrice) || 0) * (Number.parseInt(quantity) || 0))}
+                    </Text>
+                  </View>
+                  <View style={styles.salePreviewRow}>
+                    <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>Potential Selling Value:</Text>
+                    <Text style={[styles.salePreviewValue, { color: theme.success }]}>
+                      {formatCurrency((Number.parseFloat(sellingPrice) || 0) * (Number.parseInt(quantity) || 0))}
+                    </Text>
+                  </View>
+                  <View style={styles.salePreviewRow}>
+                    <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>Profit per Unit:</Text>
+                    <Text style={[styles.profitValue, { color: theme.success }]}>
+                      {formatCurrency((Number.parseFloat(sellingPrice) || 0) - (Number.parseFloat(costPrice) || 0))}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </Modal>
 
         {/* Sale Modal */}
         <Modal visible={showSaleModal} animationType="slide" presentationStyle="pageSheet">
@@ -759,6 +912,8 @@ export default function InventoryScreen() {
             </View>
           </View>
         </Modal>
+        {/* shared quick actions footer */}
+        <QuickActionsFooter />
       </View>
     </>
   )
@@ -819,6 +974,10 @@ const styles = StyleSheet.create({
   itemInfo: {
     flex: 1,
   },
+  itemActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
   itemName: {
     fontSize: 18,
     fontWeight: "600",
@@ -837,6 +996,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "600",
     marginLeft: 4,
+  },
+  editButton: {
+    padding: 4,
   },
   deleteButton: {
     padding: 4,

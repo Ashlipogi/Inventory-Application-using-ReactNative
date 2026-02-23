@@ -1,21 +1,17 @@
 "use client"
-import { Image } from "react-native"
-import { useState, useEffect } from "react"
+import DatabaseService from "@/lib/database"
+import { Ionicons } from "@expo/vector-icons"
+import { LinearGradient } from "expo-linear-gradient"
+import { router } from "expo-router"
+import { useEffect, useState } from "react"
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
+  Alert, Image, KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StatusBar,
+  StatusBar, StyleSheet, Text,
+  TextInput,
+  TouchableOpacity, View
 } from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import DatabaseService from "@/lib/database"
 
 export default function SignInScreen() {
   const [username, setUsername] = useState("")
@@ -73,76 +69,67 @@ const handleSignIn = async () => {
     <>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-          <View style={styles.header}>
-<View>
-  <Image
-    source={require("../imgs/WLOGO.png")}
-    style={{ width: 100, height: 100 }}
-    resizeMode="contain"
-  />
-</View>
-            <Text style={styles.title}>StockBox</Text>
-            <Text style={styles.subtitle}>Sign in to your account</Text>
-          </View>
-
-          <View style={styles.formContainer}>
-      <View style={styles.inputGroup}>
-        <Text style={styles.label}>Username</Text>
-        <View style={styles.inputContainer}>
-          <Ionicons name="person-outline" size={20} color="#8E8E93" style={styles.inputIcon} />
-          <TextInput
-            style={styles.input}
-            placeholder="Enter your username"
-            placeholderTextColor="#C7C7CC"
-            value={username}
-            onChangeText={setUsername}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="default"
-          />
-        </View>
-      </View>
-
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.inputContainer}>
-                <Ionicons name="lock-closed-outline" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={[styles.input, styles.passwordInput]}
-                  placeholder="Enter your password"
-                  placeholderTextColor="#C7C7CC"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
+        <LinearGradient colors={["#f5f7fa", "#c3cfe2"]} style={styles.gradient}>
+          <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
+            <View style={styles.card}>
+              <View style={styles.header}>
+                <Image
+                  source={require("../imgs/WLOGO.png")}
+                  style={styles.logo}
+                  resizeMode="contain"
                 />
-                <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
-                  <Ionicons name={showPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#8E8E93" />
+                <Text style={styles.title}>StockBox</Text>
+                <Text style={styles.subtitle}>Sign in to your account</Text>
+              </View>
+
+              <View style={styles.formContainer}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Username</Text>
+                  <View style={styles.inputContainer}>
+                    <Ionicons name="person-outline" size={20} color="#8E8E93" style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Enter your username"
+                      placeholderTextColor="#C7C7CC"
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="default"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Password</Text>
+                  <View style={styles.inputContainer}>
+                    <Ionicons name="lock-closed-outline" size={20} color="#8E8E93" style={styles.inputIcon} />
+                    <TextInput
+                      style={[styles.input, styles.passwordInput]}
+                      placeholder="Enter your password"
+                      placeholderTextColor="#C7C7CC"
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity style={styles.eyeIcon} onPress={() => setShowPassword(!showPassword)}>
+                      <Ionicons name={showPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#8E8E93" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.signInButton, loading && styles.buttonDisabled]}
+                  onPress={handleSignIn}
+                  disabled={loading}
+                >
+                  <Text style={styles.signInButtonText}>{loading ? "Signing In..." : "Sign In"}</Text>
                 </TouchableOpacity>
               </View>
             </View>
-
-            <TouchableOpacity
-              style={[styles.signInButton, loading && styles.buttonDisabled]}
-              onPress={handleSignIn}
-              disabled={loading}
-            >
-              <Text style={styles.signInButtonText}>{loading ? "Signing In..." : "Sign In"}</Text>
-            </TouchableOpacity>
-
-            {/* <View style={styles.divider}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or</Text>
-              <View style={styles.dividerLine} />
-            </View> */}
-
-            {/* <TouchableOpacity style={styles.signUpButton} onPress={navigateToSignUp}>
-              <Text style={styles.signUpButtonText}>Create New Account</Text>
-            </TouchableOpacity> */}
-          </View>
-        </ScrollView>
+          </ScrollView>
+        </LinearGradient>
       </KeyboardAvoidingView>
     </>
   )
@@ -151,19 +138,36 @@ const handleSignIn = async () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+  },
+  gradient: {
+    flex: 1,
   },
   scrollContainer: {
     flexGrow: 1,
+    justifyContent: "center",
     paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 40,
+    paddingVertical: 40,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 24,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 6,
   },
   header: {
     alignItems: "center",
-    marginBottom: 40,
+    marginBottom: 30,
   },
 
+  logo: {
+    width: 80,
+    height: 80,
+    marginBottom: 16,
+  },
   title: {
     fontSize: 32,
     fontWeight: "700",
@@ -194,6 +198,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     height: 52,
+    borderWidth: 1,
+    borderColor: "#E5E5EA",
   },
   inputIcon: {
     marginRight: 12,
@@ -217,7 +223,8 @@ const styles = StyleSheet.create({
     height: 52,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 24,
+    width: "100%",
+    marginBottom: 16,
   },
   buttonDisabled: {
     backgroundColor: "#C7C7CC",

@@ -1,21 +1,21 @@
 "use client"
 
+import DatabaseService from "@/lib/database"
+import { Ionicons } from "@expo/vector-icons"
+import { router } from "expo-router"
 import { useState } from "react"
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StatusBar,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import DatabaseService from "@/lib/database"
 
 export default function SignUpScreen() {
   const [username, setUsername] = useState("")
@@ -91,7 +91,7 @@ export default function SignUpScreen() {
 
           <View style={styles.header}>
             <View style={styles.iconContainer}>
-              <Ionicons name="person-add-outline" size={60} color="#007AFF" />
+              <Ionicons name="person-add-outline" size={40} color="#007AFF" />
             </View>
             <Text style={styles.title}>Create Account</Text>
             <Text style={styles.subtitle}>Join us to get started</Text>
@@ -204,9 +204,9 @@ const styles = StyleSheet.create({
     marginBottom: 40,
   },
   iconContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     backgroundColor: "#F2F2F7",
     alignItems: "center",
     justifyContent: "center",

@@ -1,12 +1,13 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, StatusBar, Alert, Dimensions, Share } from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import InventoryService, { type InventoryItem, type StockTransaction } from "@/lib/inventory"
-import { useTheme } from "@/hooks/useTheme"
+import QuickActionsFooter from "@/components/QuickActionsFooter"
 import { useSettings } from "@/hooks/useSettings"
+import { useTheme } from "@/hooks/useTheme"
+import InventoryService, { type InventoryItem, type StockTransaction } from "@/lib/inventory"
+import { Ionicons } from "@expo/vector-icons"
+import { useEffect, useState } from "react"
+import { Alert, Dimensions, ScrollView, Share, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 const { width } = Dimensions.get("window")
 
@@ -30,10 +31,23 @@ interface ReportData {
 export default function ReportsScreen() {
   const { theme, isDark } = useTheme()
   const { formatCurrency, formatCurrencyInt, formatDate } = useSettings()
+  const insets = useSafeAreaInsets()
   const [loading, setLoading] = useState(true)
   const [reportData, setReportData] = useState<ReportData | null>(null)
   const [selectedPeriod, setSelectedPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d")
   const [activeTab, setActiveTab] = useState<"overview" | "profit" | "transactions" | "insights">("overview")
+  const [errorLoading, setErrorLoading] = useState<string | null>(null)
+
+  // helper for info popups
+  const showInfo = (title: string, message: string) => {
+    Alert.alert(title, message)
+  }
+
+  const InfoButton: React.FC<{ title: string; message: string }> = ({ title, message }) => (
+    <TouchableOpacity onPress={() => showInfo(title, message)} style={styles.infoButton}>
+      <Ionicons name="information-circle-outline" size={16} color={theme.primary} />
+    </TouchableOpacity>
+  )
 
   useEffect(() => {
     loadReportData()
@@ -163,94 +177,135 @@ export default function ReportsScreen() {
       .slice(0, 6) // Show top 6 categories
   }
 
+  // Types used within report computations
+  type StockMovement = { date: string; pullIn: number; pullOut: number; sales: number; profit: number }
+  type ProfitTrend = { period: string; revenue: number; profit: number; margin: number }
+
   const loadReportData = async () => {
     setLoading(true)
-    try {
-      await InventoryService.initializeDatabase()
+    setErrorLoading(null)
 
-      const { startDate, endDate } = getDateRange()
+    // if something goes wrong we'll fall back to an empty dataset so the screen can still render
+    const emptyData: ReportData = {
+      totalItems: 0,
+      totalValue: 0,
+      lowStockItems: 0,
+      outOfStockItems: 0,
+      averageItemValue: 0,
+      mostValuableItem: null,
+      leastStockedItem: null,
+      recentTransactions: [],
+      categoryBreakdown: [],
+      stockMovements: [],
+      totalRevenue: 0,
+      totalProfit: 0,
+      profitMargin: 0,
+      profitTrends: [],
+    }
 
-      // Get filtered data based on selected period
-      let salesData
-      let mainStats
-      let allItems = await InventoryService.getAllItems()
-      let recentTransactions: StockTransaction[]
+    let attempt = 0
+    while (attempt < 3) {
+      try {
+        attempt++
 
-      if (selectedPeriod === "all") {
-        // For "all time", get all data
-        salesData = await InventoryService.getSalesData()
-        mainStats = await InventoryService.getMainStatsForPeriod(startDate, endDate)
-        recentTransactions = await InventoryService.getStockTransactions()
-      } else {
-        // For specific periods, get filtered data
-        salesData = await InventoryService.getSalesDataByDateRange(startDate, endDate)
-        mainStats = await InventoryService.getMainStatsForPeriod(startDate, endDate)
-        recentTransactions = await InventoryService.getStockTransactions()
-        
-        // Filter transactions by date
-        recentTransactions = recentTransactions.filter(t => {
-          const transactionDate = new Date(t.created_at!)
-          return transactionDate >= startDate && transactionDate <= endDate
-        })
-      }
+        // ensure database ready (retry internally)
+        try {
+          await InventoryService.initializeDatabase()
+        } catch (initErr) {
+          console.warn('Initial database init failed, retrying...', initErr)
+          await InventoryService.initializeDatabase()
+        }
 
-      const lowStockItems = await InventoryService.getLowStockItems()
-      const totalValue = await InventoryService.getTotalStockValue()
+        const { startDate, endDate } = getDateRange()
 
-      // Calculate analytics
-      const outOfStockItems = allItems.filter((item) => item.quantity === 0).length
-      const averageItemValue = allItems.length > 0 ? totalValue / allItems.length : 0
+        // Get filtered data based on selected period
+        let salesData: { totalSold: number; totalRevenue: number; totalProfit: number }
+        let mainStats: { totalItems: number; lowStockCount: number; totalValue: number }
+        let allItems = await InventoryService.getAllItems()
+        let recentTransactions: StockTransaction[]
 
-      // Find most valuable item
-      const mostValuableItem = allItems.reduce(
-        (max, item) => {
+        if (selectedPeriod === 'all') {
+          salesData = await InventoryService.getSalesData()
+          mainStats = await InventoryService.getMainStatsForPeriod(startDate, endDate)
+          recentTransactions = await InventoryService.getStockTransactions()
+        } else {
+          salesData = await InventoryService.getSalesDataByDateRange(startDate, endDate)
+          mainStats = await InventoryService.getMainStatsForPeriod(startDate, endDate)
+          recentTransactions = await InventoryService.getStockTransactions()
+          recentTransactions = recentTransactions.filter(t => {
+            if (!t.created_at) return false
+            const transactionDate = new Date(t.created_at)
+            if (isNaN(transactionDate.getTime())) return false
+            return transactionDate >= startDate && transactionDate <= endDate
+          })
+        }
+
+        const lowStockItems = await InventoryService.getLowStockItems()
+        const totalValue = await InventoryService.getTotalStockValue()
+
+        const outOfStockItems = allItems.filter(i => i.quantity === 0).length
+        const averageItemValue = allItems.length > 0 ? totalValue / allItems.length : 0
+
+        const mostValuableItem = allItems.reduce((max, item) => {
           const itemValue = item.cost_price * item.quantity
           const maxValue = max ? max.cost_price * max.quantity : 0
           return itemValue > maxValue ? item : max
-        },
-        null as InventoryItem | null,
-      )
+        }, null as InventoryItem | null)
 
-      // Find least stocked item (excluding out of stock)
-      const inStockItems = allItems.filter((item) => item.quantity > 0)
-      const leastStockedItem = inStockItems.reduce(
-        (min, item) => (!min || item.quantity < min.quantity ? item : min),
-        null as InventoryItem | null,
-      )
+        const inStockItems = allItems.filter(i => i.quantity > 0)
+        const leastStockedItem = inStockItems.reduce((min, item) => (!min || item.quantity < min.quantity ? item : min), null as InventoryItem | null)
 
-      // Generate category breakdown based on current items but with filtered profit
-      const categoryBreakdown = generateCategoryBreakdown(allItems, salesData.totalProfit)
+        const categoryBreakdown = generateCategoryBreakdown(allItems, salesData.totalProfit)
 
-      // Generate stock movements based on selected period
-      const stockMovements = generateStockMovements(recentTransactions, salesData.totalProfit, selectedPeriod)
+        let stockMovements: StockMovement[] = []
+        try {
+          stockMovements = generateStockMovements(recentTransactions, salesData.totalProfit, selectedPeriod)
+        } catch (e) {
+          console.warn('Failed to generate stock movements', e)
+        }
 
-      // Generate profit trends based on period
-      const profitTrends = generateProfitTrends(salesData, selectedPeriod)
+        let profitTrends: ProfitTrend[] = []
+        try {
+          profitTrends = generateProfitTrends(salesData, selectedPeriod)
+        } catch (e) {
+          console.warn('Failed to generate profit trends', e)
+        }
 
-      const profitMargin = salesData.totalRevenue > 0 ? (salesData.totalProfit / salesData.totalRevenue) * 100 : 0
+        const profitMargin = salesData.totalRevenue > 0 ? (salesData.totalProfit / salesData.totalRevenue) * 100 : 0
 
-      setReportData({
-        totalItems: allItems.length,
-        totalValue,
-        lowStockItems: lowStockItems.length,
-        outOfStockItems,
-        averageItemValue,
-        mostValuableItem,
-        leastStockedItem,
-        recentTransactions: recentTransactions.slice(0, 10),
-        categoryBreakdown,
-        stockMovements,
-        totalRevenue: salesData.totalRevenue,
-        totalProfit: salesData.totalProfit,
-        profitMargin,
-        profitTrends,
-      })
-    } catch (error) {
-      console.error("Error loading report data:", error)
-      Alert.alert("Error", "Failed to load report data")
-    } finally {
-      setLoading(false)
+        setReportData({
+          totalItems: allItems.length,
+          totalValue,
+          lowStockItems: lowStockItems.length,
+          outOfStockItems,
+          averageItemValue,
+          mostValuableItem,
+          leastStockedItem,
+          recentTransactions: recentTransactions.slice(0, 10),
+          categoryBreakdown,
+          stockMovements,
+          totalRevenue: salesData.totalRevenue,
+          totalProfit: salesData.totalProfit,
+          profitMargin,
+          profitTrends,
+        })
+        break // success
+      } catch (err: any) {
+        console.error('attempt', attempt, 'to load report data failed', err)
+        if (attempt < 3) {
+          // small delay before retry
+          await new Promise(r => setTimeout(r, 200 * attempt))
+          continue
+        }
+        // final failure: record message and fall back to empty data
+        const msg = err?.message || String(err)
+        console.error('Final loadReportData error:', msg)
+        setErrorLoading(`Unable to load report data: ${msg}`)
+        setReportData(emptyData)
+      }
     }
+
+    setLoading(false)
   }
 
   const generateStockMovements = (transactions: StockTransaction[], totalProfit: number, period: string) => {
@@ -314,7 +369,10 @@ export default function ReportsScreen() {
 
       // Filter transactions for this period
       const periodTransactions = transactions.filter((t) => {
-        const transactionDate = new Date(t.created_at!).toISOString().split("T")[0]
+        if (!t.created_at) return false;
+        const dt = new Date(t.created_at);
+        if (isNaN(dt.getTime())) return false;
+        const transactionDate = dt.toISOString().split("T")[0];
         if (groupBy === "week") {
           return transactionDate >= startDateStr && transactionDate <= endDateStr
         } else {
@@ -476,17 +534,34 @@ ${reportData.recentTransactions
 
   const renderOverviewTab = () => (
     <View style={styles.tabContent}>
+      {/* Quick summary text for users */}
+      {reportData && (
+        <View style={[styles.summaryContainer, { backgroundColor: theme.surface }]}>  
+          <Text style={[styles.summaryText, { color: theme.text }]}>You have <Text style={{fontWeight:'700'}}>{reportData.totalItems}</Text> items worth <Text style={{fontWeight:'700'}}>{formatCurrency(reportData.totalValue)}</Text>.</Text>
+          <Text style={[styles.summaryText, { color: theme.text }]}>Profit: <Text style={{fontWeight:'700'}}>{formatCurrency(reportData.totalProfit)}</Text> ({reportData.profitMargin.toFixed(1)}% margin).</Text>
+          {reportData.lowStockItems > 0 && (
+            <Text style={[styles.summaryText, { color: theme.error }]}>⚠️ {reportData.lowStockItems} items are low on stock.</Text>
+          )}
+        </View>
+      )}
+
       {/* Enhanced Key Metrics with Profit */}
       <View style={styles.metricsGrid}>
         <View style={[styles.metricCard, { backgroundColor: theme.surface }]}>
           <Ionicons name="cube" size={24} color={theme.primary} />
           <Text style={[styles.metricNumber, { color: theme.text }]}>{reportData?.totalItems || 0}</Text>
-          <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Total Items</Text>
+          <View style={styles.metricLabelRow}>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Total Items</Text>
+            <InfoButton title="Total Items" message="The number of unique inventory items currently stored." />
+          </View>
         </View>
         <View style={[styles.metricCard, { backgroundColor: theme.surface }]}>
           <Ionicons name="cash" size={24} color={theme.success} />
           <Text style={[styles.metricNumber, { color: theme.text }]}>{formatCurrencyInt(reportData?.totalValue || 0)}</Text>
-          <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Total Value</Text>
+          <View style={styles.metricLabelRow}>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Total Value</Text>
+            <InfoButton title="Total Value" message="Combined cost value of all items currently in stock." />
+          </View>
         </View>
         <View style={[styles.metricCard, { backgroundColor: theme.surface }]}>
           <Ionicons name="trending-up" size={24} color={theme.accent} />
@@ -498,13 +573,22 @@ ${reportData.recentTransactions
         <View style={[styles.metricCard, { backgroundColor: theme.surface }]}>
           <Ionicons name="stats-chart" size={24} color={theme.secondary} />
           <Text style={[styles.metricNumber, { color: theme.text }]}>{reportData?.profitMargin.toFixed(1) || 0}%</Text>
-          <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Profit Margin</Text>
+          <View style={styles.metricLabelRow}>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Profit Margin</Text>
+            <InfoButton title="Profit Margin" message="Profit as a percentage of revenue." />
+          </View>
         </View>
       </View>
 
       {/* Responsive Stock Movement Chart with Profit */}
       <View style={[styles.chartContainer, { backgroundColor: theme.surface }]}>
-        <Text style={[styles.chartTitle, { color: theme.text }]}>{getChartTitle()}</Text>
+        <View style={styles.chartTitleRow}>
+            <Text style={[styles.chartTitle, { color: theme.text }]}>{getChartTitle()}</Text>
+            <InfoButton
+              title="Chart Explanation"
+              message="Bars show pull in/out amounts, sales, and profit over time. Profit bars are scaled down."
+            />
+          </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chartScrollView}>
           <View style={styles.chartArea}>
             {reportData?.stockMovements.map((day, index) => (
@@ -558,6 +642,7 @@ ${reportData.recentTransactions
             <Text style={[styles.legendText, { color: theme.text }]}>Profit</Text>
           </View>
         </View>
+        <Text style={[styles.chartExplanationText, { color: theme.textSecondary }]}>Values are scaled for readability; profits shown separately.</Text>
       </View>
 
       {/* Enhanced Category Breakdown with Real Data */}
@@ -669,6 +754,7 @@ const renderTransactionsTab = () => (
     <Text style={[styles.sectionTitle, { color: theme.text }]}>
       Recent Transactions {selectedPeriod !== "all" ? `(${selectedPeriod.toUpperCase()})` : "(Latest)"}
     </Text>
+    <Text style={[styles.tabDescription, { color: theme.textSecondary }]}>List of stock movements and sales, newest first.</Text>
     {reportData?.recentTransactions && reportData.recentTransactions.length > 0 ? (
       reportData.recentTransactions.map((transaction, index) => (
         <View key={index} style={[styles.transactionItem, { backgroundColor: theme.surface }]}>
@@ -756,6 +842,8 @@ const renderTransactionsTab = () => (
   const renderInsightsTab = () => (
     <View style={styles.tabContent}>
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Key Insights</Text>
+      <Text style={[styles.tabDescription, { color: theme.textSecondary }]}>Helpful takeaways and recommendations based on your inventory data.</Text>
+      <Text style={[styles.tabDescription, { color: theme.textSecondary }]}>Helpful takeaways and recommendations based on your current inventory data.</Text>
       <View style={[styles.insightCard, { backgroundColor: theme.surface }]}>
         <Ionicons name="trending-up" size={24} color={theme.success} />
         <View style={styles.insightContent}>
@@ -888,11 +976,18 @@ const renderTransactionsTab = () => (
         backgroundColor={theme.background} 
       />
       <View style={dynamicStyles.container}>
+        {errorLoading && (
+          <View style={[styles.errorBanner, { backgroundColor: theme.error }]}>
+            <Text style={{ color: '#fff', textAlign: 'center' }}>{errorLoading}</Text>
+          </View>
+        )}
         <View style={dynamicStyles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={theme.primary} />
-          </TouchableOpacity>
-          <Text style={[styles.title, { color: theme.text }]}>Reports & Analytics</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={[styles.title, { color: theme.text }]}>Reports & Analytics</Text>
+            <TouchableOpacity onPress={() => showInfo('Reports Help', 'This screen shows an overview of your inventory, sales, profit and stock movements. Tap the info icons for details about each metric.')}> 
+              <Ionicons name="information-circle-outline" size={20} color={theme.primary} style={{ marginLeft: 4 }} />
+            </TouchableOpacity>
+          </View>
           <TouchableOpacity style={styles.exportButton} onPress={exportReport}>
             <Ionicons name="share-outline" size={24} color={theme.primary} />
           </TouchableOpacity>
@@ -942,12 +1037,18 @@ const renderTransactionsTab = () => (
           ))}
         </View>
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
+        >
           {activeTab === "overview" && renderOverviewTab()}
           {activeTab === "profit" && renderProfitTab()}
           {activeTab === "transactions" && renderTransactionsTab()}
           {activeTab === "insights" && renderInsightsTab()}
         </ScrollView>
+        {/* shared quick actions footer */}
+        <QuickActionsFooter />
       </View>
     </>
   )
@@ -1353,5 +1454,41 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginLeft: 12,
     flex: 1,
+  },
+  metricLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  infoButton: {
+    marginLeft: 4,
+  },
+  summaryContainer: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginBottom: 16,
+  },
+  summaryText: {
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  chartTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  chartExplanationText: {
+    fontSize: 12,
+    fontStyle: "italic",
+    marginTop: 4,
+  },
+  tabDescription: {
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  errorBanner: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
   },
 })

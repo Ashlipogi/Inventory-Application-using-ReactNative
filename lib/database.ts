@@ -2,7 +2,20 @@
 import * as SQLite from 'expo-sqlite';
 
 // Open database connection using the new API - single instance
-const db = SQLite.openDatabaseSync('inventory.db');
+// we keep this as a mutable variable so it can be recreated if the native connection
+// becomes invalid (some devices can occasionally throw NullPointerException during
+// prepareAsync). Reopening helps recover from that.
+let db = SQLite.openDatabaseSync('inventory.db');
+
+// helper for resetting the connection
+function recreateDb() {
+  try {
+    db = SQLite.openDatabaseSync('inventory.db');
+    console.log('Recreated database connection');
+  } catch (err) {
+    console.warn('Failed to recreate database connection', err);
+  }
+} 
 
 export interface User {
   id?: number;
@@ -49,8 +62,9 @@ export interface StockTransaction {
 class DatabaseService {
   private static isInitialized = false;
   private static initializationPromise: Promise<void> | null = null;
-  private static readonly MAX_RETRIES = 3;
-  private static readonly RETRY_DELAY = 200; // Increased delay
+  // bump retries since occasional native glitches can take several attempts to recover
+  private static readonly MAX_RETRIES = 5;
+  private static readonly RETRY_DELAY = 300; // ms between attempts
 
   // Wait for database to be ready with retry logic
   private static async waitForDatabase(): Promise<void> {
@@ -62,12 +76,22 @@ class DatabaseService {
         if (result) {
           return;
         }
-      } catch (error) {
+      } catch (error: any) {
         retries++;
+        const msg = error?.message || '';
+        const isRetriable = msg.includes('NullPointerException') || msg.includes('prepareAsync');
+        if (isRetriable && retries < this.MAX_RETRIES) {
+          console.warn(`Database connection attempt ${retries} failed (${msg}), recreating db and retrying...`);
+          recreateDb();
+          await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY * retries));
+          continue;
+        }
+
         if (retries >= this.MAX_RETRIES) {
           console.error('Database connection failed after retries:', error);
           throw new Error(`Database connection failed: ${error}`);
         }
+
         console.warn(`Database connection attempt ${retries} failed, retrying...`);
         await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY * retries));
       }
@@ -91,25 +115,38 @@ class DatabaseService {
                                 error?.message?.includes('has been rejected') ||
                                 error?.message?.includes('prepareAsync');
         
-        if (isRetriableError && retries < this.MAX_RETRIES) {
-          console.warn(`${operationName} failed (attempt ${retries}), retrying...`);
-          await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY * retries));
-          
-          // Re-initialize database connection on retry
-          if (retries > 1) {
-            this.isInitialized = false;
-            this.initializationPromise = null;
-            await this.ensureInitialized();
+        if (isRetriableError) {
+          if (retries < this.MAX_RETRIES) {
+            console.warn(`${operationName} failed (attempt ${retries}), retrying...`);
+            await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY * retries));
+            // recreate the underlying connection in case it's corrupted
+            recreateDb();
+            
+            // Re-initialize database connection on retry
+            if (retries > 1) {
+              this.isInitialized = false;
+              this.initializationPromise = null;
+              await this.ensureInitialized();
+            }
+            continue;
+          } else {
+            // final retriable failure: attempt to fully reset the database as a last resort
+            console.warn(`${operationName} failed after ${retries} attempts, resetting database and retrying`);
+            try {
+              await this.resetDatabase();
+            } catch (resetErr) {
+              console.error('Failed to reset database during retry logic', resetErr);
+            }
+            // start over once more
+            retries = 0;
+            continue;
           }
-          continue;
         }
         
         console.error(`${operationName} failed:`, error);
         throw error;
       }
     }
-    
-    throw new Error(`${operationName} failed after ${this.MAX_RETRIES} attempts`);
   }
 
   // Ensure database is initialized (singleton pattern)
@@ -122,7 +159,21 @@ class DatabaseService {
       return this.initializationPromise;
     }
 
-    this.initializationPromise = this.performInitialization();
+    // wrap the initialization so we can retry once more if it fails
+    this.initializationPromise = (async () => {
+      try {
+        await this.performInitialization();
+      } catch (err) {
+        console.warn('Initial database initialization failed, attempting to recreate connection and retry', err);
+        // reset state and try again
+        recreateDb();
+        this.isInitialized = false;
+        this.initializationPromise = null;
+        // second attempt may throw, but let it bubble
+        await this.performInitialization();
+      }
+    })();
+
     return this.initializationPromise;
   }
 
@@ -427,6 +478,68 @@ static async verifyUserPassword(userId: number, password: string): Promise<boole
     }, 'getInventoryItemById');
   }
 
+  // Update an inventory item with only the provided fields. Also logs a stock transaction if
+  // quantity changes.
+  static async updateInventoryItem(id: number, item: Partial<InventoryItem>): Promise<void> {
+    return this.executeWithRetry(async () => {
+      // Ensure the item exists so we can calculate quantity differences if needed
+      const currentItem = await this.getInventoryItemById(id);
+      if (!currentItem) {
+        throw new Error('Item not found');
+      }
+
+      const updates: string[] = [];
+      const values: any[] = [];
+
+      if (item.name !== undefined) {
+        updates.push('name = ?');
+        values.push(item.name);
+      }
+      if (item.cost_price !== undefined) {
+        updates.push('cost_price = ?');
+        values.push(item.cost_price);
+      }
+      if (item.selling_price !== undefined) {
+        updates.push('selling_price = ?');
+        values.push(item.selling_price);
+      }
+      if (item.quantity !== undefined) {
+        updates.push('quantity = ?');
+        values.push(item.quantity);
+      }
+      if (item.min_stock_level !== undefined) {
+        updates.push('min_stock_level = ?');
+        values.push(item.min_stock_level);
+      }
+
+      // Always update timestamp
+      updates.push('updated_at = CURRENT_TIMESTAMP');
+
+      if (updates.length === 1 && updates[0].includes('updated_at')) {
+        // nothing to change aside from timestamp
+      }
+
+      // Append id for WHERE clause
+      values.push(id);
+
+      const query = `UPDATE inventory_items SET ${updates.join(', ')} WHERE id = ?`;
+      await db.runAsync(query, values);
+
+      // If quantity was updated, record stock transaction
+      if (item.quantity !== undefined) {
+        const diff = item.quantity - currentItem.quantity;
+        if (diff !== 0) {
+          const type: 'in' | 'out' = diff > 0 ? 'in' : 'out';
+          await db.runAsync(
+            `INSERT INTO stock_transactions (item_id, type, quantity, notes)
+             VALUES (?, ?, ?, ?)`,
+            [id, type, Math.abs(diff), 'Adjustment via update'],
+          );
+        }
+      }
+    }, 'updateInventoryItem');
+  }
+
   static async updateInventoryStock(itemId: number, newQuantity: number, notes?: string): Promise<void> {
     return this.executeWithRetry(async () => {
       // Get current quantity to determine transaction type and amount
@@ -564,13 +677,28 @@ static async verifyUserPassword(userId: number, password: string): Promise<boole
     }, 'getSalesData');
   }
 
+  // SQLite stores timestamps as TEXT using the format "YYYY-MM-DD HH:MM:SS" returned by CURRENT_TIMESTAMP.
+  // When comparing with JavaScript Date objects we need to match that format otherwise string comparisons
+  // may fail (especially when using ISO strings with a 'T' and 'Z').
+  /**
+   * Convert a JavaScript Date to the format SQLite uses for CURRENT_TIMESTAMP
+   * so that string comparisons in queries work reliably. Public so other services
+   * can reuse it when constructing raw queries.
+   */
+  static formatDateForQuery(date: Date): string {
+    // produce "YYYY-MM-DD HH:MM:SS" from a Date
+    const iso = date.toISOString()
+    // drop fractional seconds and Z, convert T to space
+    return iso.replace('T', ' ').split('.')[0]
+  }
+
   static async getSalesDataByDateRange(
     startDate: Date,
     endDate: Date,
   ): Promise<{ totalSold: number; totalRevenue: number; totalProfit: number }> {
     return this.executeWithRetry(async () => {
-      const startDateStr = startDate.toISOString();
-      const endDateStr = endDate.toISOString();
+      const startDateStr = this.formatDateForQuery(startDate);
+      const endDateStr = this.formatDateForQuery(endDate);
 
       const totalSold = (await db.getFirstAsync(
         "SELECT SUM(quantity) as total FROM stock_transactions WHERE type = 'sold' AND created_at BETWEEN ? AND ?",
@@ -621,8 +749,8 @@ static async verifyUserPassword(userId: number, password: string): Promise<boole
       }
 
       // For specific periods, show relevant filtered data
-      const startDateStr = startDate.toISOString();
-      const endDateStr = endDate.toISOString();
+      const startDateStr = this.formatDateForQuery(startDate);
+      const endDateStr = this.formatDateForQuery(endDate);
 
       const itemsCreated = (await db.getFirstAsync(
         "SELECT COUNT(*) as count FROM inventory_items WHERE created_at BETWEEN ? AND ?",

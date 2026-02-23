@@ -1,9 +1,10 @@
+import BackupService from '@/lib/backupService';
+import DatabaseService from '@/lib/database';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform, Alert } from 'react-native';
+import * as BackgroundFetch from 'expo-background-fetch';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
-import * as BackgroundFetch from 'expo-background-fetch';
-import DatabaseService from '@/lib/database';
+import { Platform } from 'react-native';
 
 export interface NotificationData {
   id: string;
@@ -411,6 +412,14 @@ class NotificationService {
       if (shouldSendReport) {
         await this.sendDailyReport();
         await AsyncStorage.setItem('last_daily_report_date', today);
+        // Attempt to run auto-backup when daily report is sent; BackupService will
+        // internally check whether an auto backup is needed based on settings.
+        try {
+          const backupService = BackupService.getInstance();
+          await backupService.performAutoBackup();
+        } catch (backupErr) {
+          console.warn('Auto-backup failed during daily report:', backupErr);
+        }
       }
     } catch (error) {
       console.error('Error checking daily report time:', error);

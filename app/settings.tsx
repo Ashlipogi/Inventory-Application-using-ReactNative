@@ -1,33 +1,35 @@
 "use client"
-import { useState, useEffect } from "react"
 import type React from "react"
+import { useEffect, useState } from "react"
 
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-  ScrollView,
-  StatusBar,
-  Modal,
-  TextInput,
-  Switch,
-  Share,
-  Appearance,
-} from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import InventoryService from "@/lib/inventory"
-import NotificationService from "@/lib/notificationService"
+import QuickActionsFooter from "@/components/QuickActionsFooter"
 import { useSettings } from "@/hooks/useSettings"
 import { useTheme } from "@/hooks/useTheme"
 import BackupService from "@/lib/backupService"
+import InventoryService from "@/lib/inventory"
+import NotificationService from "@/lib/notificationService"
 import SettingsService from "@/lib/settingsService"
+import { Ionicons } from "@expo/vector-icons"
+import {
+    Alert,
+    Appearance,
+    Modal,
+    ScrollView,
+    Share,
+    StatusBar,
+    StyleSheet,
+    Switch,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 export default function SettingsScreen() {
   const { settings, updateSetting } = useSettings()
   const { theme, isDark } = useTheme()
+  const insets = useSafeAreaInsets()
   const [loading, setLoading] = useState(false)
   const [showThresholdModal, setShowThresholdModal] = useState(false)
   const [showCurrencyModal, setShowCurrencyModal] = useState(false)
@@ -165,7 +167,7 @@ export default function SettingsScreen() {
             .join(", ")}${lowStockItems.length > 3 ? "..." : ""}`,
           [{ text: "OK" }],
         )
-        await notificationService.triggerLowStockCheck(InventoryService)
+          await notificationService.triggerLowStockCheck()
       }
     } catch (error) {
       console.error("Error checking low stock items:", error)
@@ -174,7 +176,7 @@ export default function SettingsScreen() {
 
   const handleNotificationSettingChange = async (key: string, value: boolean) => {
     if (key === "lowStockAlerts" && value) {
-      await notificationService.triggerLowStockCheck(InventoryService)
+      await notificationService.triggerLowStockCheck()
     } else if (key === "dailyReports" && value) {
       Alert.alert(
         "Daily Reports Enabled",
@@ -200,7 +202,7 @@ export default function SettingsScreen() {
           text: "Low Stock Alert",
           onPress: async () => {
             if (settings.notifications.lowStockAlerts) {
-              await notificationService.triggerLowStockCheck(InventoryService)
+                await notificationService.triggerLowStockCheck()
               Alert.alert("Test Sent", "Check your notifications!")
             } else {
               Alert.alert("Disabled", "Low stock alerts are currently disabled.")
@@ -211,7 +213,7 @@ export default function SettingsScreen() {
           text: "Daily Report",
           onPress: async () => {
             if (settings.notifications.dailyReports) {
-              await notificationService.triggerDailyReport(InventoryService)
+                await notificationService.triggerDailyReport()
               Alert.alert("Test Sent", "Daily report generated!")
             } else {
               Alert.alert("Disabled", "Daily reports are currently disabled.")
@@ -278,7 +280,8 @@ export default function SettingsScreen() {
   const handleCreateBackup = async () => {
     try {
       setLoading(true)
-      await backupService.exportBackup()
+      // Use CSV export for the manual "Create Backup Now" action per user request
+      await backupService.exportCSV()
       await loadBackupHistory() // Refresh backup history
     } catch (error) {
       console.error("Error creating backup:", error)
@@ -402,6 +405,55 @@ export default function SettingsScreen() {
   const showBackupHistory = async () => {
     await loadBackupHistory()
     setShowBackupHistoryModal(true)
+  }
+
+  const handleRestoreAutoBackup = async (key: string) => {
+    Alert.alert(
+      'Restore Backup',
+      'Do you want to restore this backup? You can either merge into your current database or reset the database first then restore. Choose carefully.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Merge',
+          onPress: async () => {
+            try {
+              setLoading(true)
+              const backup = await BackupService.getInstance().getAutoBackupByKey(key)
+              if (!backup) throw new Error('Backup not found')
+              await BackupService.getInstance().importFromBackup(backup)
+              await loadBackupHistory()
+              Alert.alert('Restore Complete', 'Backup restored (merged) successfully.')
+            } catch (error) {
+              console.error('Restore error:', error)
+              Alert.alert('Error', `Restore failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
+            } finally {
+              setLoading(false)
+            }
+          }
+        },
+        {
+          text: 'Reset & Restore',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setLoading(true)
+              // Reset DB first
+              await InventoryService.resetDatabase()
+              const backup = await BackupService.getInstance().getAutoBackupByKey(key)
+              if (!backup) throw new Error('Backup not found')
+              await BackupService.getInstance().importFromBackup(backup)
+              await loadBackupHistory()
+              Alert.alert('Restore Complete', 'Database reset and backup restored successfully.')
+            } catch (error) {
+              console.error('Reset & restore error:', error)
+              Alert.alert('Error', `Reset & restore failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
+            } finally {
+              setLoading(false)
+            }
+          }
+        }
+      ]
+    )
   }
 
   const formatBackupDate = (dateString: string) => {
@@ -528,16 +580,17 @@ export default function SettingsScreen() {
       <View style={dynamicStyles.container}>
         {/* Header */}
         <View style={dynamicStyles.header}>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={theme.primary} />
-          </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
           <TouchableOpacity onPress={showBackupHistory}>
             <Ionicons name="time-outline" size={24} color={theme.primary} />
           </TouchableOpacity>
         </View>
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
+        >
           {/* Notifications */}
           <SettingSection title="Notifications">
             <SettingRow
@@ -1059,7 +1112,12 @@ export default function SettingsScreen() {
                           {backup.items} items • {formatFileSize(backup.size)}
                         </Text>
                       </View>
-                      <Ionicons name="checkmark-circle" size={20} color={theme.success} />
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <TouchableOpacity onPress={() => handleRestoreAutoBackup(backup.key)} style={{ marginRight: 12 }}>
+                          <Text style={{ color: theme.primary, fontWeight: '600' }}>Restore</Text>
+                        </TouchableOpacity>
+                        <Ionicons name="checkmark-circle" size={20} color={theme.success} />
+                      </View>
                     </View>
                   ))}
                   
@@ -1080,6 +1138,8 @@ export default function SettingsScreen() {
             </ScrollView>
           </View>
         </Modal>
+        {/* shared quick actions footer */}
+        <QuickActionsFooter />
       </View>
     </>
   )

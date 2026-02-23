@@ -24,6 +24,21 @@ class InventoryService {
       throw error;
     }
   }
+  async updateItem(id: number, item: Partial<InventoryItem>): Promise<void> {
+    try {
+      await DatabaseService.updateInventoryItem(id, item);
+      
+      // Check if the update triggers low stock alert
+      if (item.quantity !== undefined && item.min_stock_level !== undefined) {
+        if (item.quantity <= item.min_stock_level) {
+          this.triggerLowStockNotification();
+        }
+      }
+    } catch (error) {
+      console.error('Error updating item:', error);
+      throw error;
+    }
+  }
 
   async getAllItems(): Promise<InventoryItem[]> {
     return DatabaseService.getAllInventoryItems();
@@ -122,8 +137,8 @@ class InventoryService {
   async getStockMovementsInPeriod(startDate: Date, endDate: Date): Promise<{ stockIn: number; stockOut: number }> {
     // This is calculated within getMainStatsForPeriod, but we can extract it if needed
     const db = DatabaseService.getDatabase();
-    const startDateStr = startDate.toISOString();
-    const endDateStr = endDate.toISOString();
+    const startDateStr = DatabaseService.formatDateForQuery(startDate);
+    const endDateStr = DatabaseService.formatDateForQuery(endDate);
 
     const stockIn = (await db.getFirstAsync(
       "SELECT SUM(quantity) as total FROM stock_transactions WHERE type = 'in' AND created_at BETWEEN ? AND ?",
@@ -200,3 +215,4 @@ class InventoryService {
 
 export default new InventoryService();
 export type { InventoryItem, StockTransaction };
+

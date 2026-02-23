@@ -1,15 +1,16 @@
 "use client"
-import { useState, useEffect } from "react"
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, StatusBar, Modal } from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
+import QuickActionsFooter from "@/components/QuickActionsFooter"
+import { useSettings } from "@/hooks/useSettings"
+import { useTheme } from "@/hooks/useTheme"
 import type { User } from "@/lib/database"
 import InventoryService, { type InventoryItem } from "@/lib/inventory"
 import NotificationService, { type NotificationData } from "@/lib/notificationService"
+import { Ionicons } from "@expo/vector-icons"
 import { useFocusEffect } from "@react-navigation/native"
-import { useCallback } from "react"
-import { useTheme } from "@/hooks/useTheme"
-import { useSettings } from "@/hooks/useSettings"
+import { router, usePathname } from "expo-router"
+import { useCallback, useEffect, useState } from "react"
+import { Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 type FilterPeriod =
   | "today"
@@ -52,6 +53,8 @@ const filterOptions: FilterOption[] = [
 
 export default function DashboardScreen() {
   const { theme, isDark } = useTheme()
+  const pathname = usePathname()
+  const insets = useSafeAreaInsets()
   const { formatCurrency, formatCurrencyInt, formatDate } = useSettings()
   const [currentUser, setCurrentUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -66,10 +69,13 @@ export default function DashboardScreen() {
   const [showNotificationModal, setShowNotificationModal] = useState(false)
 
   // Filter states
-  const [mainStatsFilter, setMainStatsFilter] = useState<FilterPeriod>("all")
-  const [salesStatsFilter, setSalesStatsFilter] = useState<FilterPeriod>("month")
-  const [showMainStatsFilter, setShowMainStatsFilter] = useState(false)
-  const [showSalesStatsFilter, setShowSalesStatsFilter] = useState(false)
+  // unified filter for all stats (main + sales)
+  // individual filters for each of the six cards (main + sales)
+  const [cardFilters, setCardFilters] = useState<FilterPeriod[]>(
+    Array(6).fill("month"),
+  )
+  const [showStatsFilter, setShowStatsFilter] = useState(false)
+  const [activeFilterCard, setActiveFilterCard] = useState<number | null>(null)
 
   const notificationService = NotificationService.getInstance()
 
@@ -79,17 +85,18 @@ export default function DashboardScreen() {
     initializeNotifications()
   }, [])
 
+  // whenever any card's filter changes, refresh the corresponding stats
   useEffect(() => {
     loadInventoryStats()
-  }, [mainStatsFilter, salesStatsFilter])
+  }, [cardFilters])
 
   // Add focus listener to refresh stats when returning to dashboard
   useFocusEffect(
     useCallback(() => {
       loadInventoryStats()
       // Trigger a fresh low stock check when dashboard is focused
-      notificationService.triggerLowStockCheck(InventoryService)
-    }, [mainStatsFilter, salesStatsFilter]),
+      notificationService.triggerLowStockCheck()
+    }, [cardFilters]),
   )
 
   const initializeNotifications = async () => {
@@ -104,7 +111,7 @@ export default function DashboardScreen() {
 
       // Wait a bit for inventory service to be ready, then trigger initial check
       setTimeout(async () => {
-        await notificationService.triggerLowStockCheck(InventoryService)
+        await notificationService.triggerLowStockCheck()
       }, 1000)
 
       console.log('🔔 Notification system initialized in dashboard')
@@ -293,25 +300,36 @@ export default function DashboardScreen() {
     try {
       await InventoryService.initializeDatabase()
 
-      // Get main stats with filter
-      const mainDateRange = getDateRange(mainStatsFilter)
-      const mainStats = await InventoryService.getMainStatsForPeriod(mainDateRange.startDate, mainDateRange.endDate)
+      // using a single filter for both main and sales stats
+      // load each card separately based on its filter
+      // indices 0,1,2: main stats (value, items, low stock)
+      for (let i = 0; i < 3; i++) {
+        const dateRange = getDateRange(cardFilters[i])
+        const mainStats = await InventoryService.getMainStatsForPeriod(
+          dateRange.startDate,
+          dateRange.endDate,
+        )
+        if (i === 0) setTotalValue(mainStats.totalValue)
+        if (i === 1) setTotalItems(mainStats.totalItems)
+        if (i === 2) setLowStockCount(mainStats.lowStockCount)
+      }
 
-      setTotalItems(mainStats.totalItems)
-      setLowStockCount(mainStats.lowStockCount)
-      setTotalValue(mainStats.totalValue)
-
-      // Get low stock items for notifications (always current state)
+      // low stock items always current
       const lowStockItems = await InventoryService.getLowStockItems()
       setLowStockItems(lowStockItems)
 
-      // Get sales data with filter
-      const salesDateRange = getDateRange(salesStatsFilter)
-      const salesData = await InventoryService.getSalesDataByDateRange(salesDateRange.startDate, salesDateRange.endDate)
-
-      setTotalRevenue(salesData.totalRevenue)
-      setTotalProfit(salesData.totalProfit)
-      setTotalSold(salesData.totalSold)
+      // indices 3,4,5: sales stats (revenue, profit, sold)
+      for (let j = 0; j < 3; j++) {
+        const idx = j + 3
+        const dateRange = getDateRange(cardFilters[idx])
+        const salesData = await InventoryService.getSalesDataByDateRange(
+          dateRange.startDate,
+          dateRange.endDate,
+        )
+        if (idx === 3) setTotalRevenue(salesData.totalRevenue)
+        if (idx === 4) setTotalProfit(salesData.totalProfit)
+        if (idx === 5) setTotalSold(salesData.totalSold)
+      }
     } catch (error) {
       console.error("Error loading inventory stats:", error)
     }
@@ -381,40 +399,6 @@ export default function DashboardScreen() {
     return formatDate(date)
   }
 
-  const menuItems = [
-    {
-      id: "inventory",
-      title: "Inventory Management",
-      subtitle: "Manage your stock items",
-      icon: "cube-outline",
-      color: theme.primary,
-      onPress: () => router.push("/inventory"),
-    },
-    {
-      id: "reports",
-      title: "Reports & Analytics",
-      subtitle: "View detailed reports",
-      icon: "bar-chart-outline",
-      color: theme.success,
-      onPress: () => router.push("/reports"),
-    },
-    {
-      id: "settings",
-      title: "Settings",
-      subtitle: "App preferences",
-      icon: "settings-outline",
-      color: theme.textSecondary,
-      onPress: () => router.push("/settings"),
-    },
-    {
-      id: "profile",
-      title: "Profile",
-      subtitle: "Manage your account",
-      icon: "person-outline",
-      color: theme.accent,
-      onPress: () => router.push("/profile"),
-    },
-  ]
 
   const FilterModal = ({
     visible,
@@ -503,9 +487,20 @@ export default function DashboardScreen() {
     )
   }
 
-  const mainStatsLabels = getMainStatsLabels(mainStatsFilter)
   const unreadNotifications = notifications.filter(n => !n.read)
   const totalUnreadCount = unreadNotifications.length + (lowStockItems.length > 0 ? 1 : 0)
+
+  const modalTitle =
+    activeFilterCard !== null
+      ? [
+          "Value Stats",
+          "Item Stats",
+          "Low Stock Stats",
+          "Revenue Stats",
+          "Profit Stats",
+          "Units Sold Stats",
+        ][activeFilterCard] + " Filter"
+      : "Stats Filter"
 
   const dynamicStyles = StyleSheet.create({
     container: {
@@ -518,6 +513,7 @@ export default function DashboardScreen() {
       left: 0,
       right: 0,
       zIndex: 1000,
+      // make header blend with content
       backgroundColor: theme.background,
       flexDirection: "row",
       justifyContent: "space-between",
@@ -525,30 +521,29 @@ export default function DashboardScreen() {
       paddingHorizontal: 24,
       paddingTop: 60,
       paddingBottom: 20,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.border,
-      shadowColor: theme.shadow,
-      shadowOffset: {
-        width: 0,
-        height: 2,
-      },
-      shadowOpacity: 0.1,
-      shadowRadius: 3.84,
-      elevation: 5,
+      // remove border/shadow to appear as single container
+      borderBottomWidth: 0,
+      shadowOpacity: 0,
+      elevation: 0,
     },
     statCard: {
-      flex: 1,
+      // width fixed to half of parent so two cards per row; marginBottom for vertical spacing
+      width: "48%",
+      marginBottom: 12,
       backgroundColor: theme.surface,
       borderRadius: 16,
       padding: 16,
-      alignItems: "center",
+      flexDirection: "column",
+      alignItems: "flex-start",
     },
     salesStatCard: {
-      flex: 1,
+      width: "48%",
+      marginBottom: 12,
       backgroundColor: theme.surfaceSecondary,
       borderRadius: 16,
       padding: 16,
-      alignItems: "center",
+      flexDirection: "column",
+      alignItems: "flex-start",
       borderWidth: 1,
       borderColor: theme.border,
     },
@@ -569,6 +564,21 @@ export default function DashboardScreen() {
       paddingVertical: 6,
       gap: 4,
     },
+    cardFilterText: {
+      fontSize: 12,
+      fontWeight: "500",
+      color: theme.primary,
+    },
+    cardFilterPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      gap: 4,
+      backgroundColor: theme.surface,
+    },
   })
 
   return (
@@ -579,7 +589,7 @@ export default function DashboardScreen() {
       />
       <View style={dynamicStyles.container}>
         {/* Fixed Header */}
-        <View style={dynamicStyles.fixedHeader}>
+        <View style={dynamicStyles.fixedHeader} pointerEvents="box-none">
           <View style={styles.welcomeSection}>
             <Text style={[styles.welcomeText, { color: theme.text }]}>Welcome back!</Text>
             <Text style={[styles.userText, { color: theme.textSecondary }]}>Ready to manage your inventory?</Text>
@@ -606,126 +616,171 @@ export default function DashboardScreen() {
           </View>
         </View>
 
-        <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.scrollContent}
+          contentContainerStyle={{ paddingTop: 100, paddingBottom: 40 }}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Main Stats */}
+          {/* Unified Stats Section */}
           <View style={styles.sectionContainer}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Main Stats</Text>
-              <TouchableOpacity style={dynamicStyles.filterButton} onPress={() => setShowMainStatsFilter(true)}>
-                <Text style={[styles.filterButtonText, { color: theme.primary }]}>
-                  {filterOptions.find((f) => f.key === mainStatsFilter)?.label}
-                </Text>
-                <Ionicons name="chevron-down" size={16} color={theme.primary} />
-              </TouchableOpacity>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Statistics Overview</Text>
             </View>
-            <View style={styles.statsContainer}>
-              <View style={dynamicStyles.statCard}>
-                <Ionicons name="cube" size={28} color={theme.primary} />
-                <Text style={[styles.statNumber, { color: theme.text }]}>{totalItems}</Text>
-                <Text style={[styles.statLabel, { color: theme.textSecondary }]}>{mainStatsLabels.totalItemsLabel}</Text>
-              </View>
-              <View style={dynamicStyles.statCard}>
-                <Ionicons
-                  name={mainStatsFilter === "all" ? "warning" : "swap-vertical"}
-                  size={28}
-                  color={
-                    mainStatsFilter === "all"
-                      ? lowStockCount > 0
-                        ? theme.error
-                        : theme.success
-                      : lowStockCount >= 0
+
+            <View style={styles.statsGrid}>
+              {(() => {
+                // build card definitions dynamically
+                const cardData = [
+                  // put value card first so its background is highlighted
+                  {
+                    icon: "archive",
+                    iconColor: theme.text,
+                    iconBg: theme.surface,
+                    value: formatCurrencyInt(totalValue),
+                    // wording depends on this card's filter
+                    label: cardFilters[0] === "all"
+                      ? `Total ${getMainStatsLabels(cardFilters[0]).totalValueLabel}`
+                      : getMainStatsLabels(cardFilters[0]).totalValueLabel,
+                    bg: theme.primary,
+                    textColor: theme.surface,
+                  },
+                  {
+                    icon: "cube",
+                    iconColor: theme.primary,
+                    iconBg: `${theme.primary}20`,
+                    value: totalItems,
+                    label: getMainStatsLabels(cardFilters[1]).totalItemsLabel,
+                    bg: theme.surface,
+                    textColor: theme.text,
+                  },
+                  {
+                    icon: cardFilters[2] === "all" ? "warning" : "swap-vertical",
+                    iconColor:
+                      cardFilters[2] === "all"
+                        ? lowStockCount > 0
+                          ? theme.error
+                          : theme.success
+                        : lowStockCount >= 0
+                        ? theme.success
+                        : theme.error,
+                    iconBg: `${
+                      cardFilters[2] === "all"
+                        ? lowStockCount > 0
+                          ? theme.error
+                          : theme.success
+                        : lowStockCount >= 0
                         ? theme.success
                         : theme.error
-                  }
-                />
-                <Text
-                  style={[
-                    styles.statNumber,
-                    { color: theme.text },
-                    mainStatsFilter === "all" && lowStockCount > 0 && { color: theme.error },
-                    mainStatsFilter !== "all" && lowStockCount < 0 && { color: theme.error },
-                  ]}
-                >
-                  {mainStatsFilter === "all" ? lowStockCount : lowStockCount >= 0 ? `${lowStockCount}` : lowStockCount}
-                </Text>
-                <Text style={[styles.statLabel, { color: theme.textSecondary }]}>{mainStatsLabels.lowStockLabel}</Text>
-              </View>
-              <View style={dynamicStyles.statCard}>
-                <Ionicons name="archive" size={28} color={theme.textSecondary} />
-                <Text style={[
-                  styles.statNumber, 
-                  { color: theme.text },
-                  mainStatsFilter !== "all" && totalValue < 0 && { color: theme.error }
-                ]}>
-                  {mainStatsFilter === "all"
-                    ? formatCurrencyInt(totalValue)
-                    : `${totalValue >= 0 ? "" : ""}${formatCurrencyInt(totalValue)}`}
-                </Text>
-                <Text style={[styles.statLabel, { color: theme.textSecondary }]}>{mainStatsLabels.totalValueLabel}</Text>
-              </View>
+                    }20`,
+                    value: lowStockCount,
+                    label: getMainStatsLabels(cardFilters[2]).lowStockLabel,
+                    bg: theme.surface,
+                    textColor: theme.text,
+                  },
+                  {
+                    icon: "trending-up",
+                    iconColor: theme.success,
+                    iconBg: `${theme.success}20`,
+                    value: formatCurrencyInt(totalRevenue),
+                    label: "Total Revenue",
+                    bg: theme.surface,
+                    textColor: theme.text,
+                  },
+                  {
+                    icon: "cash",
+                    iconColor: theme.accent,
+                    iconBg: `${theme.accent}20`,
+                    value: formatCurrencyInt(totalProfit),
+                    label: "Total Profit",
+                    bg: theme.surface,
+                    textColor: theme.text,
+                  },
+                  {
+                    icon: "bag-check",
+                    iconColor: theme.primary,
+                    iconBg: `${theme.primary}20`,
+                    value: totalSold,
+                    label: "Units Sold",
+                    bg: theme.surface,
+                    textColor: theme.text,
+                  },
+                ]
+
+                return cardData.map((card, idx) => {
+                  const baseStyle = idx < 3 ? dynamicStyles.statCard : dynamicStyles.salesStatCard
+                  const containerStyle = [
+                    baseStyle,
+                    { backgroundColor: card.bg },
+                  ]
+
+                  return (
+                    <View key={idx} style={containerStyle}>
+                      <View style={styles.cardContent}>
+                        <View style={[styles.cardHeader, { justifyContent: 'space-between' }]}> 
+                          <View style={[styles.cardIconWrapper, { backgroundColor: card.iconBg }]}> 
+                            <Ionicons name={card.icon as any} size={24} color={card.iconColor as any} />
+                          </View>
+                          <TouchableOpacity
+                            style={[dynamicStyles.cardFilterPill, { borderColor: card.bg === theme.surface ? theme.border : theme.surface }]}
+                            onPress={() => {
+                              setActiveFilterCard(idx)
+                              setShowStatsFilter(true)
+                            }}
+                          >
+                          <Text
+                            style={[
+                              dynamicStyles.cardFilterText,
+                              { color: theme.primary },
+                            ]}
+                          >
+                            {filterOptions.find((f) => f.key === cardFilters[idx])?.label}
+                          </Text>
+                          <Ionicons
+                            name="chevron-down"
+                            size={12}
+                            color={theme.primary}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={[styles.statNumber, { color: card.textColor }]}>
+                        {card.value}
+                      </Text>
+                      <Text style={[styles.statLabel, { color: card.textColor }]}> {card.label}</Text>
+                    </View>
+                  </View>
+                );
+                })
+              })()}
             </View>
           </View>
 
-          {/* Sales & Profit Stats */}
-          <View style={styles.sectionContainer}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Sales & Profit Stats</Text>
-              <TouchableOpacity style={dynamicStyles.filterButton} onPress={() => setShowSalesStatsFilter(true)}>
-                <Text style={[styles.filterButtonText, { color: theme.primary }]}>{getFilterDescription(salesStatsFilter)}</Text>
-                <Ionicons name="chevron-down" size={16} color={theme.primary} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.salesStatsContainer}>
-              <View style={dynamicStyles.salesStatCard}>
-                <Ionicons name="trending-up" size={24} color={theme.success} />
-                <Text style={[styles.salesStatNumber, { color: theme.text }]}>{formatCurrencyInt(totalRevenue)}</Text>
-                <Text style={[styles.salesStatLabel, { color: theme.textSecondary }]}>Total Revenue</Text>
-              </View>
-              <View style={dynamicStyles.salesStatCard}>
-                <Ionicons name="cash" size={24} color={theme.accent} />
-                <Text style={[styles.salesStatNumber, { color: theme.text }]}>{formatCurrencyInt(totalProfit)}</Text>
-                <Text style={[styles.salesStatLabel, { color: theme.textSecondary }]}>Total Profit</Text>
-              </View>
-              <View style={dynamicStyles.salesStatCard}>
-                <Ionicons name="bag-check" size={24} color={theme.primary} />
-                <Text style={[styles.salesStatNumber, { color: theme.text }]}>{totalSold}</Text>
-                <Text style={[styles.salesStatLabel, { color: theme.textSecondary }]}>Units Sold</Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.menuContainer}>
-            <Text style={[styles.menuTitle, { color: theme.text }]}>Quick Actions</Text>
-            {menuItems.map((item) => (
-              <TouchableOpacity key={item.id} style={dynamicStyles.menuItem} onPress={item.onPress}>
-                <View style={[styles.menuIcon, { backgroundColor: `${item.color}15` }]}>
-                  <Ionicons name={item.icon as any} size={24} color={item.color} />
-                </View>
-                <View style={styles.menuContent}>
-                  <Text style={[styles.menuItemTitle, { color: theme.text }]}>{item.title}</Text>
-                  <Text style={[styles.menuItemSubtitle, { color: theme.textSecondary }]}>{item.subtitle}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={theme.textTertiary} />
-              </TouchableOpacity>
-            ))}
-          </View>
+          {/* Quick Actions list removed — footer contains actions */}
         </ScrollView>
 
-        {/* Filter Modals */}
-        <FilterModal
-          visible={showMainStatsFilter}
-          onClose={() => setShowMainStatsFilter(false)}
-          currentFilter={mainStatsFilter}
-          onSelectFilter={setMainStatsFilter}
-          title="Main Stats Filter"
-        />
+        {/* shared quick actions footer */}
+        <QuickActionsFooter />
 
+        {/* Filter Modal for unified stats */}
         <FilterModal
-          visible={showSalesStatsFilter}
-          onClose={() => setShowSalesStatsFilter(false)}
-          currentFilter={salesStatsFilter}
-          onSelectFilter={setSalesStatsFilter}
-          title="Sales & Profit Filter"
+          visible={showStatsFilter}
+          onClose={() => {
+            setShowStatsFilter(false)
+            setActiveFilterCard(null)
+          }}
+          currentFilter={
+            activeFilterCard !== null ? cardFilters[activeFilterCard] : cardFilters[0]
+          }
+          onSelectFilter={(f) => {
+            if (activeFilterCard !== null) {
+              setCardFilters((prev) => {
+                const next = [...prev]
+                next[activeFilterCard] = f
+                return next
+              })
+            }
+          }}
+          title={modalTitle}
         />
 
         {/* Enhanced Notification Modal */}
@@ -745,43 +800,7 @@ export default function DashboardScreen() {
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.modalContent}>
-              {/* Quick Actions */}
-              <View style={styles.notificationActions}>
-                <TouchableOpacity
-                  style={[styles.notificationActionButton, { backgroundColor: theme.surface }]}
-                  onPress={async () => {
-                    await notificationService.triggerLowStockCheck(InventoryService)
-                    Alert.alert("Check Complete", "Low stock check completed!")
-                  }}
-                >
-                  <Ionicons name="refresh" size={20} color={theme.primary} />
-                  <Text style={[styles.notificationActionText, { color: theme.text }]}>Check Low Stock</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.notificationActionButton, { backgroundColor: theme.surface }]}
-                  onPress={async () => {
-                    await notificationService.triggerDailyReport(InventoryService)
-                    Alert.alert("Report Generated", "Daily report has been generated!")
-                  }}
-                >
-                  <Ionicons name="document-text" size={20} color={theme.success} />
-                  <Text style={[styles.notificationActionText, { color: theme.text }]}>Generate Report</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Test Sales Notification */}
-              <View style={styles.testSection}>
-                <TouchableOpacity
-                  style={[styles.testButton, { backgroundColor: `${theme.accent}15`, borderColor: `${theme.accent}40` }]}
-                  onPress={async () => {
-                    await notificationService.sendSalesNotification("Test Product", 2, 25.99)
-                    Alert.alert("Test Sent", "Sales notification sent!")
-                  }}
-                >
-                  <Ionicons name="flask" size={20} color={theme.accent} />
-                  <Text style={[styles.testButtonText, { color: theme.accent }]}>Test Sales Notification</Text>
-                </TouchableOpacity>
-              </View>
+              // ...existing code...
 
               {/* Notifications List */}
               {notifications.length === 0 && lowStockItems.length === 0 ? (
@@ -798,7 +817,7 @@ export default function DashboardScreen() {
                       style={[
                         styles.notificationItem, 
                         styles.lowStockNotificationItem,
-                        { backgroundColor: `${theme.error}10`, borderColor: `${theme.error}30` }
+                        { backgroundColor: `${theme.error}10`, borderColor: `${theme.error}30`, marginTop: 16 }
                       ]}
                       onPress={() => {
                         setShowNotificationModal(false)
@@ -935,7 +954,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flex: 1,
-    marginTop: 150, // Account for fixed header height
+    // actual padding moved to contentContainerStyle of ScrollView
+    marginTop: 0, // header is part of same container now
   },
   welcomeSection: {
     flex: 1,
@@ -996,24 +1016,49 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   statsContainer: {
-    flexDirection: "row",
-    paddingHorizontal: 24,
-    gap: 12,
+    // deprecated, grid used instead
   },
   statNumber: {
     fontSize: 20,
     fontWeight: "700",
     marginTop: 8,
     marginBottom: 4,
+    alignSelf: "flex-start",
   },
   statLabel: {
     fontSize: 12,
-    textAlign: "center",
+    textAlign: "left",
+  },
+  cardIconWrapper: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+  },
+  cardContent: {
+    flex: 1,
+    marginTop: 12,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start", // top-aligned so dropdown pill sits at top
+    width: "100%",
+    marginBottom: 8,
+  },
+  statsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 12,
+    justifyContent: "space-between",
+    // note: gap not supported, use margin on cards
   },
   salesStatsContainer: {
-    flexDirection: "row",
-    paddingHorizontal: 24,
-    gap: 12,
+    // deprecated, grid used instead
   },
   salesStatNumber: {
     fontSize: 18,
@@ -1023,8 +1068,9 @@ const styles = StyleSheet.create({
   },
   salesStatLabel: {
     fontSize: 11,
-    textAlign: "center",
+    textAlign: "left",
   },
+  // keep statsGrid above
   menuContainer: {
     paddingHorizontal: 24,
     paddingBottom: 40,
@@ -1052,6 +1098,98 @@ const styles = StyleSheet.create({
   },
   menuItemSubtitle: {
     fontSize: 14,
+  },
+  // Docked quick actions footer
+  quickActionsFooter: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    height: 100,
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    backgroundColor: "#FFFFFF",
+    // container shadow for depth (darker than icons)
+    shadowColor: "#000",
+    // stronger upward cast to stand out on light backgrounds
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.60,
+    shadowRadius: 12,
+    elevation: 10,
+    // fallback top border for separation
+    borderTopWidth: 1,
+    borderTopColor: '#ddd',
+  },
+  quickActionButton: {
+    flex: 0,
+    minWidth: 64,
+    marginHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    flexDirection: "column",
+  },
+  quickActionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    // no shadows here to keep icons clear
+  },
+  quickActionLabel: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  centerQuickActionWrapper: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    bottom: 50,
+    zIndex: 50,
+  },
+  centerQuickAction: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    marginTop: -28,
+    zIndex: 60,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  footerSideLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    paddingLeft: 0,
+    paddingRight: 84, // reserve space in center for overlapping home button
+  },
+  footerSideRight: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingRight: 0,
+    paddingLeft: 84, // reserve space in center for overlapping home button
   },
   // Filter Modal Styles
   filterModalContent: {

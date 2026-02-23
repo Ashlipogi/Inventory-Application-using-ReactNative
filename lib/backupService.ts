@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Share, Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
+import DatabaseService from './database';
 import InventoryService from './inventory';
 import SettingsService from './settingsService';
 
@@ -168,6 +169,13 @@ class BackupService {
         title: fileName,
       });
 
+      // Record last backup date so UI reflects recent manual export
+      try {
+        await this.settingsService.updateSetting('backup', 'lastBackupDate', new Date().toISOString());
+      } catch (err) {
+        console.warn('Failed to update lastBackupDate after CSV export:', err);
+      }
+
       Alert.alert(
         "Export Complete! 📊", 
         `Your inventory data has been exported successfully.\n\nIncludes:\n• ${items.length} inventory items\n• ${transactions.length} transactions\n• Summary statistics\n• Low stock alerts\n\nReady to share or save!`,
@@ -304,6 +312,7 @@ class BackupService {
           if (backupData) {
             const backup = JSON.parse(backupData);
             history.push({
+              key,
               date: backup.timestamp,
               size: backupData.length,
               items: backup.metadata.totalItems,
@@ -318,6 +327,17 @@ class BackupService {
     } catch (error) {
       console.error('Error getting backup history:', error);
       return [];
+    }
+  }
+
+  async getAutoBackupByKey(key: string): Promise<BackupData | null> {
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      if (!raw) return null;
+      return JSON.parse(raw) as BackupData;
+    } catch (error) {
+      console.error('Failed to read auto backup by key:', key, error);
+      return null;
     }
   }
 
@@ -543,35 +563,51 @@ class BackupService {
 
       let successCount = 0;
       let errorCount = 0;
-      const errors = [];
+      const errors: string[] = [];
 
-      // Import items
-      for (const item of backupData.items) {
-        try {
-          // Validate item structure
-          if (!item.name || typeof item.cost_price !== 'number' || typeof item.selling_price !== 'number') {
-            throw new Error(`Invalid item data: ${item.name || 'Unknown'}`);
-          }
+      // Import items inside a single transaction for atomicity
+      const db = DatabaseService.getDatabase();
+      await db.execAsync('BEGIN TRANSACTION');
+      try {
+        for (const item of backupData.items) {
+          try {
+            // Validate item structure
+            if (!item.name || typeof item.cost_price !== 'number' || typeof item.selling_price !== 'number') {
+              throw new Error(`Invalid item data: ${item.name || 'Unknown'}`);
+            }
 
-          await InventoryService.addItem({
-            name: item.name,
-            cost_price: item.cost_price,
-            selling_price: item.selling_price,
-            quantity: item.quantity || 0,
-            min_stock_level: item.min_stock_level || 10,
-          });
-          
-          successCount++;
-        } catch (error) {
-          errorCount++;
-          const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-          if (errorMessage.includes('UNIQUE constraint failed')) {
-            errors.push(`${item.name || 'Unknown item'}: Item already exists (duplicate name)`);
-          } else {
-            errors.push(`${item.name || 'Unknown item'}: ${errorMessage}`);
+            // Use DatabaseService to insert items so we avoid extra JS-level batching
+            await DatabaseService.addInventoryItem({
+              name: item.name,
+              cost_price: item.cost_price,
+              selling_price: item.selling_price,
+              quantity: item.quantity || 0,
+              min_stock_level: item.min_stock_level || 10,
+            });
+
+            successCount++;
+          } catch (error) {
+            errorCount++;
+            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+            if (errorMessage.includes('UNIQUE constraint failed')) {
+              errors.push(`${item.name || 'Unknown item'}: Item already exists (duplicate name)`);
+            } else {
+              errors.push(`${item.name || 'Unknown item'}: ${errorMessage}`);
+            }
+            console.warn(`Failed to import item: ${item.name}`, error);
           }
-          console.warn(`Failed to import item: ${item.name}`, error);
         }
+
+        // Commit transaction if any items were successfully processed
+        await db.execAsync('COMMIT');
+      } catch (txErr) {
+        // Rollback entire transaction on fatal error
+        try {
+          await db.execAsync('ROLLBACK');
+        } catch (rbErr) {
+          console.warn('Failed to rollback transaction after import error:', rbErr);
+        }
+        throw txErr;
       }
 
       // Import settings if available

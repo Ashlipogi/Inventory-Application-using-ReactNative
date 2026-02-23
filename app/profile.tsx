@@ -1,14 +1,16 @@
 "use client"
-import { useState, useEffect } from "react"
 import type React from "react"
+import { useEffect, useState } from "react"
 
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, StatusBar, Modal, TextInput } from "react-native"
-import { router } from "expo-router"
-import { Ionicons } from "@expo/vector-icons"
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import QuickActionsFooter from "@/components/QuickActionsFooter"
+import { useTheme } from "@/hooks/useTheme"
 import DatabaseService, { type User } from "@/lib/database"
 import InventoryService from "@/lib/inventory"
-import { useTheme } from "@/hooks/useTheme"
+import { Ionicons } from "@expo/vector-icons"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { router } from "expo-router"
+import { Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 interface UserProfile extends User {
   firstName?: string
@@ -33,6 +35,7 @@ interface ProfileStats {
 
 export default function ProfileScreen() {
   const { theme, isDark } = useTheme()
+  const insets = useSafeAreaInsets()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [showEditModal, setShowEditModal] = useState(false)
@@ -50,6 +53,11 @@ export default function ProfileScreen() {
     currentPassword: "",
     newPassword: "",
     confirmPassword: "",
+  })
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    new: false,
+    confirm: false,
   })
 
   useEffect(() => {
@@ -178,8 +186,9 @@ const changePassword = async () => {
     // Update the current profile state
     setProfile(updatedProfile)
     
-    // Clear the form
+    // Clear the form and reset password visibility
     setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" })
+    setShowPasswords({ current: false, new: false, confirm: false })
     setShowChangePasswordModal(false)
     
     Alert.alert(
@@ -298,6 +307,13 @@ const changePassword = async () => {
       paddingVertical: 16,
       fontSize: 16,
       color: theme.text,
+      flex: 1,
+    },
+    passwordInputContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: theme.surface,
+      borderRadius: 12,
     },
   })
 
@@ -310,16 +326,17 @@ const changePassword = async () => {
       <View style={dynamicStyles.container}>
         {/* Header */}
         <View style={dynamicStyles.header}>
-          <TouchableOpacity onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={theme.primary} />
-          </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: theme.text }]}>Profile</Text>
           <TouchableOpacity onPress={() => setShowEditModal(true)}>
             <Ionicons name="create-outline" size={24} color={theme.primary} />
           </TouchableOpacity>
         </View>
 
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
+        >
           {/* Profile Header */}
           <View style={styles.profileHeader}>
             <Text style={[styles.profileName, { color: theme.text }]}>
@@ -474,7 +491,10 @@ const changePassword = async () => {
         <Modal visible={showChangePasswordModal} animationType="slide" presentationStyle="pageSheet">
           <View style={dynamicStyles.modalContainer}>
             <View style={dynamicStyles.modalHeader}>
-              <TouchableOpacity onPress={() => setShowChangePasswordModal(false)}>
+              <TouchableOpacity onPress={() => {
+                setShowChangePasswordModal(false)
+                setShowPasswords({ current: false, new: false, confirm: false })
+              }}>
                 <Text style={[styles.cancelText, { color: theme.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
               <Text style={[styles.modalTitle, { color: theme.text }]}>Change Password</Text>
@@ -485,41 +505,79 @@ const changePassword = async () => {
             <View style={styles.modalContent}>
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: theme.text }]}>Current Password</Text>
-                <TextInput
-                  style={dynamicStyles.formInput}
-                  value={passwordForm.currentPassword}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, currentPassword: text })}
-                  placeholder="Enter current password"
-                  placeholderTextColor={theme.textSecondary}
-                  secureTextEntry
-                />
+                <View style={dynamicStyles.passwordInputContainer}>
+                  <TextInput
+                    style={dynamicStyles.formInput}
+                    value={passwordForm.currentPassword}
+                    onChangeText={(text) => setPasswordForm({ ...passwordForm, currentPassword: text })}
+                    placeholder="Enter current password"
+                    placeholderTextColor={theme.textSecondary}
+                    secureTextEntry={!showPasswords.current}
+                  />
+                  <TouchableOpacity 
+                    onPress={() => setShowPasswords({ ...showPasswords, current: !showPasswords.current })}
+                    style={styles.eyeIcon}
+                  >
+                    <Ionicons 
+                      name={showPasswords.current ? "eye-outline" : "eye-off-outline"} 
+                      size={24} 
+                      color={theme.textSecondary} 
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: theme.text }]}>New Password</Text>
-                <TextInput
-                  style={dynamicStyles.formInput}
-                  value={passwordForm.newPassword}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, newPassword: text })}
-                  placeholder="Enter new password"
-                  placeholderTextColor={theme.textSecondary}
-                  secureTextEntry
-                />
+                <View style={dynamicStyles.passwordInputContainer}>
+                  <TextInput
+                    style={dynamicStyles.formInput}
+                    value={passwordForm.newPassword}
+                    onChangeText={(text) => setPasswordForm({ ...passwordForm, newPassword: text })}
+                    placeholder="Enter new password"
+                    placeholderTextColor={theme.textSecondary}
+                    secureTextEntry={!showPasswords.new}
+                  />
+                  <TouchableOpacity 
+                    onPress={() => setShowPasswords({ ...showPasswords, new: !showPasswords.new })}
+                    style={styles.eyeIcon}
+                  >
+                    <Ionicons 
+                      name={showPasswords.new ? "eye-outline" : "eye-off-outline"} 
+                      size={24} 
+                      color={theme.textSecondary} 
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
               <View style={styles.formGroup}>
                 <Text style={[styles.formLabel, { color: theme.text }]}>Confirm New Password</Text>
-                <TextInput
-                  style={dynamicStyles.formInput}
-                  value={passwordForm.confirmPassword}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, confirmPassword: text })}
-                  placeholder="Confirm new password"
-                  placeholderTextColor={theme.textSecondary}
-                  secureTextEntry
-                />
+                <View style={dynamicStyles.passwordInputContainer}>
+                  <TextInput
+                    style={dynamicStyles.formInput}
+                    value={passwordForm.confirmPassword}
+                    onChangeText={(text) => setPasswordForm({ ...passwordForm, confirmPassword: text })}
+                    placeholder="Confirm new password"
+                    placeholderTextColor={theme.textSecondary}
+                    secureTextEntry={!showPasswords.confirm}
+                  />
+                  <TouchableOpacity 
+                    onPress={() => setShowPasswords({ ...showPasswords, confirm: !showPasswords.confirm })}
+                    style={styles.eyeIcon}
+                  >
+                    <Ionicons 
+                      name={showPasswords.confirm ? "eye-outline" : "eye-off-outline"} 
+                      size={24} 
+                      color={theme.textSecondary} 
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
               <Text style={[styles.passwordHint, { color: theme.textSecondary }]}>Password must be at least 6 characters long</Text>
             </View>
           </View>
         </Modal>
+        {/* shared quick actions footer */}
+        <QuickActionsFooter />
       </View>
     </>
   )
@@ -628,5 +686,9 @@ const styles = StyleSheet.create({
   passwordHint: {
     fontSize: 14,
     marginTop: 8,
+  },
+  eyeIcon: {
+    paddingHorizontal: 16,
+    paddingVertical: 16,
   },
 })
