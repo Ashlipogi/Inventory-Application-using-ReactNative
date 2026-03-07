@@ -2,7 +2,7 @@
 import type React from "react"
 import { useEffect, useState } from "react"
 
-import QuickActionsFooter from "@/components/QuickActionsFooter"
+import FloatingNavigation from "@/components/FloatingNavigation"
 import { useTheme } from "@/hooks/useTheme"
 import DatabaseService, { type User } from "@/lib/database"
 import InventoryService from "@/lib/inventory"
@@ -576,8 +576,9 @@ const changePassword = async () => {
             </View>
           </View>
         </Modal>
-        {/* shared quick actions footer */}
-        <QuickActionsFooter />
+
+        {/* Floating Navigation Menu */}
+        <FloatingNavigation />
       </View>
     </>
   )

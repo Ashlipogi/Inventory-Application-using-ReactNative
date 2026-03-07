@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
-import NotificationService from '@/lib/notificationService';
 import InventoryService from '@/lib/inventory';
+import NotificationService from '@/lib/notificationService';
 import SettingsService from '@/lib/settingsService';
 import ThemeService from '@/lib/themeService';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 
 export default function RootLayout() {
   useFrameworkReady();

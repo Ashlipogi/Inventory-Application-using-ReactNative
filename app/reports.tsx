@@ -1,6 +1,6 @@
 "use client"
 
-import QuickActionsFooter from "@/components/QuickActionsFooter"
+import FloatingNavigation from "@/components/FloatingNavigation"
 import { useSettings } from "@/hooks/useSettings"
 import { useTheme } from "@/hooks/useTheme"
 import InventoryService, { type InventoryItem, type StockTransaction } from "@/lib/inventory"
@@ -1047,8 +1047,9 @@ const renderTransactionsTab = () => (
           {activeTab === "transactions" && renderTransactionsTab()}
           {activeTab === "insights" && renderInsightsTab()}
         </ScrollView>
-        {/* shared quick actions footer */}
-        <QuickActionsFooter />
+
+        {/* Floating Navigation Menu */}
+        <FloatingNavigation />
       </View>
     </>
   )

@@ -1,5 +1,5 @@
 "use client"
-import QuickActionsFooter from "@/components/QuickActionsFooter"
+import FloatingNavigation from "@/components/FloatingNavigation"
 import { useSettings } from "@/hooks/useSettings"
 import { useTheme } from "@/hooks/useTheme"
 import type { User } from "@/lib/database"
@@ -758,9 +758,6 @@ export default function DashboardScreen() {
           {/* Quick Actions list removed — footer contains actions */}
         </ScrollView>
 
-        {/* shared quick actions footer */}
-        <QuickActionsFooter />
-
         {/* Filter Modal for unified stats */}
         <FilterModal
           visible={showStatsFilter}
@@ -782,6 +779,9 @@ export default function DashboardScreen() {
           }}
           title={modalTitle}
         />
+
+        {/* Floating Navigation Menu */}
+        <FloatingNavigation />
 
         {/* Enhanced Notification Modal */}
         <Modal visible={showNotificationModal} animationType="slide" presentationStyle="pageSheet">

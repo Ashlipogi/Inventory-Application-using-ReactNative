@@ -1,22 +1,22 @@
 "use client"
 
-import QuickActionsFooter from "@/components/QuickActionsFooter"
+import FloatingNavigation from "@/components/FloatingNavigation"
 import { useSettings } from "@/hooks/useSettings"
 import { useTheme } from "@/hooks/useTheme"
 import InventoryService, { type InventoryItem } from "@/lib/inventory"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useState } from "react"
 import {
-    Alert,
-    FlatList,
-    Modal,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  Alert,
+  FlatList,
+  Modal,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -912,8 +912,9 @@ export default function InventoryScreen() {
             </View>
           </View>
         </Modal>
-        {/* shared quick actions footer */}
-        <QuickActionsFooter />
+
+        {/* Floating Navigation Menu */}
+        <FloatingNavigation />
       </View>
     </>
   )

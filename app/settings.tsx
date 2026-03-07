@@ -2,7 +2,7 @@
 import type React from "react"
 import { useEffect, useState } from "react"
 
-import QuickActionsFooter from "@/components/QuickActionsFooter"
+import FloatingNavigation from "@/components/FloatingNavigation"
 import { useSettings } from "@/hooks/useSettings"
 import { useTheme } from "@/hooks/useTheme"
 import BackupService from "@/lib/backupService"
@@ -11,18 +11,18 @@ import NotificationService from "@/lib/notificationService"
 import SettingsService from "@/lib/settingsService"
 import { Ionicons } from "@expo/vector-icons"
 import {
-    Alert,
-    Appearance,
-    Modal,
-    ScrollView,
-    Share,
-    StatusBar,
-    StyleSheet,
-    Switch,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  Alert,
+  Appearance,
+  Modal,
+  ScrollView,
+  Share,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -1138,8 +1138,9 @@ export default function SettingsScreen() {
             </ScrollView>
           </View>
         </Modal>
-        {/* shared quick actions footer */}
-        <QuickActionsFooter />
+
+        {/* Floating Navigation Menu */}
+        <FloatingNavigation />
       </View>
     </>
   )
